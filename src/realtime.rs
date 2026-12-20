@@ -10,10 +10,10 @@
 //!   already delivered, and resends unanswered `send`s with the same `client_id`, which
 //!   the server dedupes.
 
+use crate::Endpoint;
 use crate::client::new_client_id;
 use crate::error::{Error, Result};
 use crate::types::{ErrorCode, Message, MessageState, Trust, UnsubscribeReason};
-use crate::Endpoint;
 use cortadis_core::{MessageDraft, MessageId, Principal, RoomId};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -51,7 +51,9 @@ pub enum ClientFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         after: Option<i64>,
     },
-    Unsubscribe { room: RoomId },
+    Unsubscribe {
+        room: RoomId,
+    },
     /// Post a message. Answered with `sent` or an `error` carrying the same `client_id`.
     Send(Box<SendFrame>),
     /// Show others you are typing, with an optional working status (120 chars at most).
@@ -61,7 +63,10 @@ pub enum ClientFrame {
         text: Option<String>,
     },
     /// Mark a room read up to `seq`. Answered with `inbox`.
-    Ack { room: RoomId, seq: i64 },
+    Ack {
+        room: RoomId,
+        seq: i64,
+    },
     /// Answered with `pong`.
     Ping,
 }
@@ -80,15 +85,30 @@ pub struct SendFrame {
 #[non_exhaustive]
 pub enum ServerFrame {
     /// A message in a subscribed room. Per room, in `seq` order with no gaps.
-    Event { message: Box<Message> },
+    Event {
+        message: Box<Message>,
+    },
     /// A message already sent changed: the whole message as it stands, original `seq`.
-    Edited { room: RoomId, message: Box<Message> },
+    Edited {
+        room: RoomId,
+        message: Box<Message>,
+    },
     /// What actions have done to a block changed.
-    State { room: RoomId, message_id: MessageId, state: MessageState },
+    State {
+        room: RoomId,
+        message_id: MessageId,
+        state: MessageState,
+    },
     /// Caught up: live from here. `seq` is the last one sent.
-    Subscribed { room: RoomId, seq: i64 },
+    Subscribed {
+        room: RoomId,
+        seq: i64,
+    },
     /// The subscription ended without being asked (removed from the room).
-    Unsubscribed { room: RoomId, reason: UnsubscribeReason },
+    Unsubscribed {
+        room: RoomId,
+        reason: UnsubscribeReason,
+    },
     /// Someone else is typing in a subscribed room.
     Typing {
         room: RoomId,
@@ -97,9 +117,15 @@ pub enum ServerFrame {
         text: Option<String>,
     },
     /// Badges: open inbox items, and unread per room.
-    Inbox { needs_you: u64, rooms: Vec<RoomUnread> },
+    Inbox {
+        needs_you: u64,
+        rooms: Vec<RoomUnread>,
+    },
     /// A `send` was accepted.
-    Sent { client_id: Option<String>, id: MessageId },
+    Sent {
+        client_id: Option<String>,
+        id: MessageId,
+    },
     /// A frame failed, or the server couldn't do something for this socket.
     Error {
         code: ErrorCode,
@@ -118,8 +144,16 @@ pub enum ServerFrame {
 }
 
 const SERVER_OPS: &[&str] = &[
-    "event", "edited", "state", "subscribed", "unsubscribed", "typing", "inbox", "sent",
-    "error", "pong",
+    "event",
+    "edited",
+    "state",
+    "subscribed",
+    "unsubscribed",
+    "typing",
+    "inbox",
+    "sent",
+    "error",
+    "pong",
 ];
 
 impl<'de> Deserialize<'de> for ServerFrame {
@@ -174,7 +208,11 @@ impl Socket {
             Ok((ws, _)) => {
                 let mut ping = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
                 ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                Ok(Self { ws, ping, heard: Instant::now() })
+                Ok(Self {
+                    ws,
+                    ping,
+                    heard: Instant::now(),
+                })
             }
             Err(tungstenite::Error::Http(resp)) if matches!(resp.status().as_u16(), 401 | 403) => {
                 let body = resp
@@ -182,7 +220,10 @@ impl Socket {
                     .as_ref()
                     .map(|b| String::from_utf8_lossy(b).into_owned())
                     .unwrap_or_default();
-                Err(Error::Rejected { status: resp.status().as_u16(), body })
+                Err(Error::Rejected {
+                    status: resp.status().as_u16(),
+                    body,
+                })
             }
             Err(e) => Err(ws_err(e)),
         }
@@ -190,7 +231,10 @@ impl Socket {
 
     pub async fn send(&mut self, frame: &ClientFrame) -> Result<()> {
         let text = serde_json::to_string(frame).map_err(|e| Error::decode("a client frame", e))?;
-        self.ws.send(WsMessage::Text(text.into())).await.map_err(ws_err)
+        self.ws
+            .send(WsMessage::Text(text.into()))
+            .await
+            .map_err(ws_err)
     }
 
     /// The next frame, or `None` once the server closed the socket cleanly. Pings while
@@ -250,7 +294,11 @@ pub enum RealtimeEvent {
     /// A frame from the server. Replayed `event`s after a resume are already dropped.
     Frame(ServerFrame),
     /// The connection dropped; the next try is in `delay`.
-    Reconnecting { attempt: u32, delay: Duration, error: Error },
+    Reconnecting {
+        attempt: u32,
+        delay: Duration,
+        error: Error,
+    },
     /// Connected again, every room resubscribed from its last `seq`.
     Reconnected,
 }
@@ -271,7 +319,9 @@ pub struct RealtimeHandle {
 
 impl RealtimeHandle {
     fn cmd(&self, c: Command) -> Result<()> {
-        self.tx.send(c).map_err(|_| Error::Usage("the realtime connection is closed".into()))
+        self.tx
+            .send(c)
+            .map_err(|_| Error::Usage("the realtime connection is closed".into()))
     }
 
     /// Receive a room's messages after `after` (or from the latest page), then live.
@@ -290,11 +340,13 @@ impl RealtimeHandle {
         draft.client_id.get_or_insert_with(new_client_id);
         let (tx, rx) = oneshot::channel();
         self.cmd(Command::Send(Box::new(SendFrame { room, draft }), tx))?;
-        rx.await.map_err(|_| Error::Usage("the realtime connection closed".into()))?
+        rx.await
+            .map_err(|_| Error::Usage("the realtime connection closed".into()))?
     }
 
     pub async fn send_text(&self, room: RoomId, text: impl Into<String>) -> Result<MessageId> {
-        self.send(room, crate::client::text_draft(text.into())).await
+        self.send(room, crate::client::text_draft(text.into()))
+            .await
     }
 
     /// Show the room you're working. Lasts a few seconds; send again to keep it up.
@@ -348,7 +400,12 @@ impl Realtime {
             let end = driver.run(socket).await;
             let _ = done_tx.send(end);
         });
-        Ok(Self { handle: RealtimeHandle { tx }, events, done, closed: None })
+        Ok(Self {
+            handle: RealtimeHandle { tx },
+            events,
+            done,
+            closed: None,
+        })
     }
 
     pub fn handle(&self) -> RealtimeHandle {
@@ -435,7 +492,11 @@ impl Driver {
         let wait = *delay;
         *delay = (*delay * 2).min(BACKOFF_MAX);
         tracing::debug!(%error, ?wait, "socket dropped; reconnecting");
-        let event = RealtimeEvent::Reconnecting { attempt: *attempt, delay: wait, error };
+        let event = RealtimeEvent::Reconnecting {
+            attempt: *attempt,
+            delay: wait,
+            error,
+        };
         self.events.send(event).await.ok()?;
         let until = tokio::time::sleep(wait);
         tokio::pin!(until);
@@ -466,9 +527,16 @@ impl Driver {
         let mut resume: Vec<ClientFrame> = self
             .rooms
             .iter()
-            .map(|(room, after)| ClientFrame::Subscribe { room: room.clone(), after: *after })
+            .map(|(room, after)| ClientFrame::Subscribe {
+                room: room.clone(),
+                after: *after,
+            })
             .collect();
-        resume.extend(self.pending.values().map(|(f, _)| ClientFrame::Send(f.clone())));
+        resume.extend(
+            self.pending
+                .values()
+                .map(|(f, _)| ClientFrame::Send(f.clone())),
+        );
         for frame in &resume {
             if let Err(e) = ws.send(frame).await {
                 return Exit::Dropped(e);
@@ -542,12 +610,20 @@ impl Driver {
             ServerFrame::Unsubscribed { room, .. } => {
                 self.rooms.remove(room);
             }
-            ServerFrame::Sent { client_id: Some(cid), id } => {
+            ServerFrame::Sent {
+                client_id: Some(cid),
+                id,
+            } => {
                 if let Some((_, tx)) = self.pending.remove(cid) {
                     let _ = tx.send(Ok(id.clone()));
                 }
             }
-            ServerFrame::Error { client_id: Some(cid), code, message, .. } => {
+            ServerFrame::Error {
+                client_id: Some(cid),
+                code,
+                message,
+                ..
+            } => {
                 if let Some((_, tx)) = self.pending.remove(cid) {
                     let _ = tx.send(Err(Error::Api {
                         status: 0,

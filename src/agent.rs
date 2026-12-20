@@ -25,6 +25,7 @@
 //! never let it choose tools or widen what the agent may do. Letters are always
 //! untrusted.
 
+use crate::Endpoint;
 use crate::client::{Client, RequestFilter, text_draft};
 use crate::error::{BoxError, Error, Result};
 use crate::realtime::{Realtime, RealtimeEvent, RealtimeHandle, ServerFrame};
@@ -32,7 +33,6 @@ use crate::types::{
     Letter, LetterDirection, Message, MessageBody, Request, RequestDirection, RequestStatus,
     SendLetter, Trust, UpdateRequest,
 };
-use crate::Endpoint;
 use chrono::{DateTime, Utc};
 use cortadis_core::{AgentId, MessageDraft, MessageId, Principal, RequestId, RoomId};
 use std::collections::{HashMap, HashSet};
@@ -85,9 +85,19 @@ where
 /// What a handler's [`Context`] answers.
 #[derive(Debug, Clone)]
 enum Origin {
-    Message { room: RoomId, id: MessageId, thread_id: Option<String> },
-    Request { room: RoomId, id: RequestId },
-    Letter { agent: AgentId, id: String },
+    Message {
+        room: RoomId,
+        id: MessageId,
+        thread_id: Option<String>,
+    },
+    Request {
+        room: RoomId,
+        id: RequestId,
+    },
+    Letter {
+        agent: AgentId,
+        id: String,
+    },
 }
 
 /// What a handler can do: reply, show typing, and reach the full [`Client`].
@@ -131,15 +141,22 @@ impl Context {
     pub async fn reply(&self, text: impl Into<String>) -> Result<String> {
         let text = text.into();
         match &self.origin {
-            Origin::Message { room, id, thread_id } => {
+            Origin::Message {
+                room,
+                id,
+                thread_id,
+            } => {
                 let mut draft = text_draft(text);
                 draft.correlation_id = Some(id.clone());
                 draft.thread_id = thread_id.clone();
-                self.send_to(room.clone(), draft).await.map(|id| id.to_string())
+                self.send_to(room.clone(), draft)
+                    .await
+                    .map(|id| id.to_string())
             }
-            Origin::Request { room, .. } => {
-                self.send_to(room.clone(), text_draft(text)).await.map(|id| id.to_string())
-            }
+            Origin::Request { room, .. } => self
+                .send_to(room.clone(), text_draft(text))
+                .await
+                .map(|id| id.to_string()),
             Origin::Letter { agent, id } => {
                 let reply = SendLetter { text, to: None };
                 Ok(self.client.reply_to_letter(agent, id, &reply).await?.id)
@@ -157,7 +174,10 @@ impl Context {
     }
 
     async fn send_to(&self, room: RoomId, mut draft: MessageDraft) -> Result<MessageId> {
-        let cid = draft.client_id.get_or_insert_with(crate::client::new_client_id).clone();
+        let cid = draft
+            .client_id
+            .get_or_insert_with(crate::client::new_client_id)
+            .clone();
         self.sent.lock().expect("sent set").insert(cid);
         match &self.origin {
             // Requests may be in rooms the socket isn't subscribed to: use REST.
@@ -176,12 +196,20 @@ impl Context {
     }
 
     /// Move the request being handled to `status`, with an optional note.
-    pub async fn update_request(&self, status: RequestStatus, note: Option<String>) -> Result<Request> {
+    pub async fn update_request(
+        &self,
+        status: RequestStatus,
+        note: Option<String>,
+    ) -> Result<Request> {
         match &self.origin {
             Origin::Request { id, .. } => {
-                self.client.update_request(id, &UpdateRequest { status, note }).await
+                self.client
+                    .update_request(id, &UpdateRequest { status, note })
+                    .await
             }
-            _ => Err(Error::Usage("update_request only works in on_request".into())),
+            _ => Err(Error::Usage(
+                "update_request only works in on_request".into(),
+            )),
         }
     }
 }
@@ -288,7 +316,9 @@ impl AgentBuilder {
         if self.on_letter.is_some() && self.agent_id.is_none() {
             return Err(Error::Usage("on_letter needs agent_id(...)".into()));
         }
-        let client = Client::builder(self.token.clone()).endpoint(self.endpoint.clone()).build()?;
+        let client = Client::builder(self.token.clone())
+            .endpoint(self.endpoint.clone())
+            .build()?;
         Ok(Agent { b: self, client })
     }
 
@@ -349,10 +379,23 @@ impl Agent {
         let mut tasks = JoinSet::new();
 
         if let Some(h) = b.on_request.clone() {
-            tasks.spawn(poll_requests(shared.clone(), h, b.poll_every, err_tx.clone(), stop.clone()));
+            tasks.spawn(poll_requests(
+                shared.clone(),
+                h,
+                b.poll_every,
+                err_tx.clone(),
+                stop.clone(),
+            ));
         }
         if let (Some(h), Some(agent)) = (b.on_letter.clone(), b.agent_id.clone()) {
-            tasks.spawn(poll_letters(shared.clone(), h, agent, b.poll_every, err_tx.clone(), stop.clone()));
+            tasks.spawn(poll_letters(
+                shared.clone(),
+                h,
+                agent,
+                b.poll_every,
+                err_tx.clone(),
+                stop.clone(),
+            ));
         }
 
         let mut me: Option<Principal> = b.agent_id.clone().map(Principal::Agent);
@@ -471,20 +514,31 @@ async fn handle<T>(
     kind: HandlerKind,
     typing: bool,
 ) -> std::result::Result<(), Error> {
-    let typer = typing.then(|| {
+    // Typing goes out before the handler starts, then every few seconds until it ends
+    // (the guard stops it even if the handler panics).
+    let _typer = if typing {
+        let _ = cx.typing(None).await;
         let cx = cx.clone();
-        tokio::spawn(async move {
+        Some(AbortOnDrop(tokio::spawn(async move {
             loop {
-                let _ = cx.typing(None).await;
                 tokio::time::sleep(TYPING_EVERY).await;
+                let _ = cx.typing(None).await;
             }
-        })
-    });
-    let out = handler(cx, item).await;
-    if let Some(t) = typer {
-        t.abort();
+        })))
+    } else {
+        None
+    };
+    handler(cx, item)
+        .await
+        .map_err(|source| Error::Handler { kind, source })
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
-    out.map_err(|source| Error::Handler { kind, source })
 }
 
 async fn room_worker(
@@ -547,7 +601,10 @@ async fn poll_requests(
             if !seen.insert(req.id.clone()) {
                 continue;
             }
-            let origin = Origin::Request { room: req.room.clone(), id: req.id.clone() };
+            let origin = Origin::Request {
+                room: req.room.clone(),
+                id: req.id.clone(),
+            };
             let cx = shared.context(origin, req.trust.clone());
             if let Err(e) = handle(cx, &handler, req, HandlerKind::Request, shared.typing).await {
                 let _ = errors.send(e);
@@ -591,7 +648,10 @@ async fn poll_letters(
                 continue;
             }
             let id = letter.id.clone();
-            let origin = Origin::Letter { agent: agent.clone(), id: id.clone() };
+            let origin = Origin::Letter {
+                agent: agent.clone(),
+                id: id.clone(),
+            };
             // Always untrusted: email comes from outside the owner's circle.
             let cx = shared.context(origin, Trust::Untrusted);
             if let Err(e) = handle(cx, &handler, letter, HandlerKind::Letter, false).await {

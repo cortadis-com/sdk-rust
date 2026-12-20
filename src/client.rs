@@ -1,11 +1,11 @@
 //! The REST client: the operations an agent uses, typed against `schemas/openapi.json`.
 
+use crate::Endpoint;
 use crate::error::{Error, Result};
 use crate::types::*;
-use crate::Endpoint;
 use cortadis_core::{Action, AgentId, FactId, MessageDraft, MessageId, RequestId, RoomId};
 use futures_util::stream::{self, Stream, TryStreamExt};
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, RETRY_AFTER};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Method, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -41,7 +41,11 @@ impl Retry {
         // Jitter: somewhere between half and all of the capped wait.
         let half = capped / 2;
         let spread = half.as_millis() as u64;
-        let jitter = if spread == 0 { 0 } else { (ulid::Ulid::new().random() as u64) % spread };
+        let jitter = if spread == 0 {
+            0
+        } else {
+            (ulid::Ulid::new().random() as u64) % spread
+        };
         half + Duration::from_millis(jitter)
     }
 }
@@ -105,7 +109,12 @@ impl ClientBuilder {
             .build()?;
         let base = Url::parse(self.endpoint.api())
             .map_err(|e| Error::Usage(format!("bad API URL {:?}: {e}", self.endpoint.api())))?;
-        Ok(Client { http, base, endpoint: self.endpoint, retry: self.retry })
+        Ok(Client {
+            http,
+            base,
+            endpoint: self.endpoint,
+            retry: self.retry,
+        })
     }
 }
 
@@ -144,7 +153,9 @@ impl Client {
 
     /// `GET /v1/rooms`: the rooms the caller is in.
     pub async fn list_rooms(&self) -> Result<Vec<Room>> {
-        let list: RoomList = self.json(Method::GET, &["rooms"], &[], NO_BODY, None).await?;
+        let list: RoomList = self
+            .json(Method::GET, &["rooms"], &[], NO_BODY, None)
+            .await?;
         Ok(list.rooms)
     }
 
@@ -155,7 +166,13 @@ impl Client {
         push(&mut query, "before", page.before);
         push(&mut query, "limit", page.limit);
         let list: MessageList = self
-            .json(Method::GET, &["rooms", room.as_str(), "messages"], &query, NO_BODY, None)
+            .json(
+                Method::GET,
+                &["rooms", room.as_str(), "messages"],
+                &query,
+                NO_BODY,
+                None,
+            )
             .await?;
         Ok(list.messages)
     }
@@ -172,11 +189,21 @@ impl Client {
         stream::try_unfold(Some(after.unwrap_or(0)), move |cursor| {
             let room = room.clone();
             async move {
-                let Some(after) = cursor else { return Ok::<_, Error>(None) };
-                let page = ReadMessages { after: Some(after), before: None, limit: Some(PAGE) };
+                let Some(after) = cursor else {
+                    return Ok::<_, Error>(None);
+                };
+                let page = ReadMessages {
+                    after: Some(after),
+                    before: None,
+                    limit: Some(PAGE),
+                };
                 let messages = self.read_messages(&room, page).await?;
                 let next = messages.iter().filter_map(|m| m.seq).max();
-                Ok(if messages.is_empty() { None } else { Some((messages, next)) })
+                Ok(if messages.is_empty() {
+                    None
+                } else {
+                    Some((messages, next))
+                })
             }
         })
         .map_ok(|page| stream::iter(page.into_iter().map(Ok::<_, Error>)))
@@ -187,8 +214,14 @@ impl Client {
     /// one is made when it has none, so a retried send posts once.
     pub async fn send_message(&self, room: &RoomId, mut draft: MessageDraft) -> Result<Accepted> {
         let key = draft.client_id.get_or_insert_with(new_client_id).clone();
-        self.json(Method::POST, &["rooms", room.as_str(), "messages"], &[], Some(&draft), Some(&key))
-            .await
+        self.json(
+            Method::POST,
+            &["rooms", room.as_str(), "messages"],
+            &[],
+            Some(&draft),
+            Some(&key),
+        )
+        .await
     }
 
     /// Send plain text to a room.
@@ -198,15 +231,27 @@ impl Client {
 
     /// `POST /v1/rooms/{id}/typing`: show the room you're working, with a status.
     pub async fn send_typing(&self, room: &RoomId, text: Option<String>) -> Result<()> {
-        self.empty(Method::POST, &["rooms", room.as_str(), "typing"], &[], Some(&TypingBody { text }), None)
-            .await
+        self.empty(
+            Method::POST,
+            &["rooms", room.as_str(), "typing"],
+            &[],
+            Some(&TypingBody { text }),
+            None,
+        )
+        .await
     }
 
     /// `POST /v1/messages/{id}/actions`: decide on a block (approve, vote, check, ...).
     pub async fn act_on_block(&self, message: &MessageId, action: &Action) -> Result<Accepted> {
         let key = new_client_id();
-        self.json(Method::POST, &["messages", message.as_str(), "actions"], &[], Some(action), Some(&key))
-            .await
+        self.json(
+            Method::POST,
+            &["messages", message.as_str(), "actions"],
+            &[],
+            Some(action),
+            Some(&key),
+        )
+        .await
     }
 
     // -- requests -----------------------------------------------------------------------
@@ -217,13 +262,22 @@ impl Client {
         push(&mut query, "status", filter.status);
         push(&mut query, "direction", filter.direction);
         push(&mut query, "room", filter.room);
-        let list: RequestList = self.json(Method::GET, &["requests"], &query, NO_BODY, None).await?;
+        let list: RequestList = self
+            .json(Method::GET, &["requests"], &query, NO_BODY, None)
+            .await?;
         Ok(list.requests)
     }
 
     /// `POST /v1/requests/{id}`: accept, finish, decline or cancel a request.
     pub async fn update_request(&self, id: &RequestId, update: &UpdateRequest) -> Result<Request> {
-        self.json(Method::POST, &["requests", id.as_str()], &[], Some(update), None).await
+        self.json(
+            Method::POST,
+            &["requests", id.as_str()],
+            &[],
+            Some(update),
+            None,
+        )
+        .await
     }
 
     // -- letters ------------------------------------------------------------------------
@@ -241,11 +295,21 @@ impl Client {
             query.push(("before", c.before.to_rfc3339()));
             query.push(("before_id", c.before_id.clone()));
         }
-        self.json(Method::GET, &["agents", agent.as_str(), "letters"], &query, NO_BODY, None).await
+        self.json(
+            Method::GET,
+            &["agents", agent.as_str(), "letters"],
+            &query,
+            NO_BODY,
+            None,
+        )
+        .await
     }
 
     /// Every letter, newest first, following `next` as the stream is read.
-    pub fn letters<'a>(&'a self, agent: &AgentId) -> impl Stream<Item = Result<Letter>> + Send + 'a {
+    pub fn letters<'a>(
+        &'a self,
+        agent: &AgentId,
+    ) -> impl Stream<Item = Result<Letter>> + Send + 'a {
         let agent = agent.clone();
         stream::try_unfold((true, None::<LetterCursor>), move |(more, cursor)| {
             let agent = agent.clone();
@@ -271,7 +335,8 @@ impl Client {
     ) -> Result<LetterSent> {
         let key = new_client_id();
         let path = ["agents", agent.as_str(), "letters", letter_id, "reply"];
-        self.json(Method::POST, &path, &[], Some(reply), Some(&key)).await
+        self.json(Method::POST, &path, &[], Some(reply), Some(&key))
+            .await
     }
 
     /// `POST /v1/agents/{id}/letters/{letter_id}/read`.
@@ -299,19 +364,39 @@ impl Client {
         push(&mut query, "q", q);
         push(&mut query, "limit", limit);
         let list: MemoryList = self
-            .json(Method::GET, &["agents", agent.as_str(), "memories"], &query, NO_BODY, None)
+            .json(
+                Method::GET,
+                &["agents", agent.as_str(), "memories"],
+                &query,
+                NO_BODY,
+                None,
+            )
             .await?;
         Ok(list.memories)
     }
 
     /// `POST /v1/rooms/{id}/facts`: add to a room's brief.
     pub async fn create_fact(&self, room: &RoomId, fact: &CreateFact) -> Result<Fact> {
-        self.json(Method::POST, &["rooms", room.as_str(), "facts"], &[], Some(fact), None).await
+        self.json(
+            Method::POST,
+            &["rooms", room.as_str(), "facts"],
+            &[],
+            Some(fact),
+            None,
+        )
+        .await
     }
 
     /// `PATCH /v1/facts/{id}`.
     pub async fn update_fact(&self, id: &FactId, update: &UpdateFact) -> Result<Fact> {
-        self.json(Method::PATCH, &["facts", id.as_str()], &[], Some(update), None).await
+        self.json(
+            Method::PATCH,
+            &["facts", id.as_str()],
+            &[],
+            Some(update),
+            None,
+        )
+        .await
     }
 
     // -- transport ----------------------------------------------------------------------
@@ -324,7 +409,9 @@ impl Client {
         body: Option<&B>,
         idempotency_key: Option<&str>,
     ) -> Result<R> {
-        let bytes = self.call(method, path, query, body, idempotency_key).await?;
+        let bytes = self
+            .call(method, path, query, body, idempotency_key)
+            .await?;
         serde_json::from_slice(&bytes).map_err(|e| Error::decode("a response body", e))
     }
 
@@ -336,7 +423,9 @@ impl Client {
         body: Option<&B>,
         idempotency_key: Option<&str>,
     ) -> Result<()> {
-        self.call(method, path, query, body, idempotency_key).await.map(drop)
+        self.call(method, path, query, body, idempotency_key)
+            .await
+            .map(drop)
     }
 
     fn url(&self, path: &[&str]) -> Url {
@@ -357,8 +446,10 @@ impl Client {
         idempotency_key: Option<&str>,
     ) -> Result<Vec<u8>> {
         let url = self.url(path);
-        let safe = matches!(method, Method::GET | Method::PUT | Method::DELETE | Method::HEAD)
-            || idempotency_key.is_some();
+        let safe = matches!(
+            method,
+            Method::GET | Method::PUT | Method::DELETE | Method::HEAD
+        ) || idempotency_key.is_some();
         let mut attempt = 0;
         loop {
             let mut req = self.http.request(method.clone(), url.clone());
@@ -421,7 +512,13 @@ fn api_error(status: StatusCode, body: &[u8], retry_after: Option<Duration>) -> 
 
 /// `Retry-After` in seconds. (The HTTP-date form falls back to our own backoff.)
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
-    let secs: u64 = headers.get(RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
+    let secs: u64 = headers
+        .get(RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
     Some(Duration::from_secs(secs))
 }
 

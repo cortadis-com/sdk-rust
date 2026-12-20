@@ -35,8 +35,8 @@ pub use types::*;
 /// The `cortadis-core` types the SDK speaks: IDs, drafts, content, blocks and actions.
 pub use cortadis_core::content;
 pub use cortadis_core::{
-    Action, AgentId, ArtifactId, Block, Content, FactId, FileId, MessageDraft, MessageId,
-    PersonId, Principal, RequestId, RoomId,
+    Action, AgentId, ArtifactId, Block, Content, FactId, FileId, MessageDraft, MessageId, PersonId,
+    Principal, RequestId, RoomId,
 };
 
 /// Where the API and the socket live.

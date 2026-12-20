@@ -9,7 +9,9 @@ use cortadis::{Agent, Context, Endpoint, Error, Message, MessageBody};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    tracing_subscriber::fmt().with_env_filter("cortadis=debug,info").init();
+    tracing_subscriber::fmt()
+        .with_env_filter("cortadis=debug,info")
+        .init();
     let token = std::env::var("CORTADIS_TOKEN")
         .map_err(|_| Error::Usage("set CORTADIS_TOKEN to an agent token (cta_...)".into()))?;
     let endpoint = match std::env::var("CORTADIS_ENV").as_deref() {
