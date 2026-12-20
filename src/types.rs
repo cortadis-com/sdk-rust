@@ -566,7 +566,13 @@ pub struct CreateFact {
 impl CreateFact {
     /// A fact of `kind` with this text.
     pub fn new(kind: FactKind, text: impl Into<String>) -> Self {
-        Self { kind, text: Some(text.into()), title: None, subject: None, url: None }
+        Self {
+            kind,
+            text: Some(text.into()),
+            title: None,
+            subject: None,
+            url: None,
+        }
     }
 }
 

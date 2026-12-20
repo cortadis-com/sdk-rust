@@ -16,7 +16,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 fn load(name: &str) -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schemas")
+        .join(name);
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
 
@@ -30,11 +32,19 @@ struct Doc {
 
 impl Doc {
     fn openapi() -> Self {
-        Self { root: load("openapi.json"), prefix: "#/components/schemas/", choose: HashMap::new() }
+        Self {
+            root: load("openapi.json"),
+            prefix: "#/components/schemas/",
+            choose: HashMap::new(),
+        }
     }
 
     fn socket() -> Self {
-        Self { root: load("socket.schema.json"), prefix: "#/$defs/", choose: HashMap::new() }
+        Self {
+            root: load("socket.schema.json"),
+            prefix: "#/$defs/",
+            choose: HashMap::new(),
+        }
     }
 
     fn schema(&self, name: &str) -> Value {
@@ -44,7 +54,9 @@ impl Doc {
     fn resolve(&self, r: &str) -> &Value {
         let mut at = &self.root;
         for part in r.trim_start_matches("#/").split('/') {
-            at = at.get(part).unwrap_or_else(|| panic!("no {r} in the schema"));
+            at = at
+                .get(part)
+                .unwrap_or_else(|| panic!("no {r} in the schema"));
         }
         at
     }
@@ -56,8 +68,12 @@ impl Doc {
     /// Every tag of the union `name`.
     fn tags(&self, name: &str) -> Vec<String> {
         let s = self.schema(name);
-        let mut tags: Vec<String> =
-            s["discriminator"]["mapping"].as_object().unwrap().keys().cloned().collect();
+        let mut tags: Vec<String> = s["discriminator"]["mapping"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         tags.sort();
         tags
     }
@@ -67,9 +83,10 @@ impl Doc {
     fn example(&self, schema: &Value, name: Option<&str>) -> Value {
         if let Some(r) = schema.get("$ref").and_then(Value::as_str) {
             let mut base = self.example(self.resolve(r), Some(Self::name_of(r)));
-            if let (Some(o), Some(props)) =
-                (base.as_object_mut(), schema.get("properties").and_then(Value::as_object))
-            {
+            if let (Some(o), Some(props)) = (
+                base.as_object_mut(),
+                schema.get("properties").and_then(Value::as_object),
+            ) {
                 for (k, p) in props {
                     o.insert(k.clone(), self.example(p, None));
                 }
@@ -83,7 +100,10 @@ impl Doc {
             return e[0].clone();
         }
         if let Some(any) = schema.get("anyOf").and_then(Value::as_array) {
-            let pick = any.iter().find(|s| s.get("type") != Some(&json!("null"))).unwrap();
+            let pick = any
+                .iter()
+                .find(|s| s.get("type") != Some(&json!("null")))
+                .unwrap();
             return self.example(pick, None);
         }
         let mut out = match first_type(schema).as_deref() {
@@ -104,7 +124,13 @@ impl Doc {
                 (_, Some(f)) if f == "date-time" => json!("2026-12-01T09:00:00Z"),
                 _ => json!("x"),
             },
-            Some("integer") => json!(schema.get("minimum").and_then(Value::as_i64).unwrap_or(0).max(1)),
+            Some("integer") => json!(
+                schema
+                    .get("minimum")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .max(1)
+            ),
             Some("number") => json!(1.5),
             Some("boolean") => json!(true),
             _ => json!({}),
@@ -145,16 +171,18 @@ impl Doc {
             return Err(format!("{path}: {v} is not one of {e:?}"));
         }
         if let Some(any) = schema.get("anyOf").and_then(Value::as_array) {
-            let errors: Vec<String> =
-                any.iter().filter_map(|s| self.validate(v, s, path).err()).collect();
+            let errors: Vec<String> = any
+                .iter()
+                .filter_map(|s| self.validate(v, s, path).err())
+                .collect();
             if errors.len() == any.len() {
                 return Err(format!("{path}: matches no anyOf branch: {errors:?}"));
             }
         }
-        if let Some(types) = types(schema) {
-            if !types.iter().any(|t| is_type(v, t)) {
-                return Err(format!("{path}: {v} is not {types:?}"));
-            }
+        if let Some(types) = types(schema)
+            && !types.iter().any(|t| is_type(v, t))
+        {
+            return Err(format!("{path}: {v} is not {types:?}"));
         }
         if let (Some(p), Some(s)) = (schema.get("pattern").and_then(Value::as_str), v.as_str())
             && !matches_id(p, s)
@@ -168,7 +196,9 @@ impl Doc {
                 self.validate(item, items, &format!("{path}[{i}]"))?;
             }
         }
-        let Some(obj) = v.as_object() else { return Ok(()) };
+        let Some(obj) = v.as_object() else {
+            return Ok(());
+        };
         let (mut props, mut required, mut extra) = (Map::new(), Vec::new(), None);
         self.collect(schema, obj, path, &mut props, &mut required, &mut extra)?;
         for r in &required {
@@ -179,7 +209,9 @@ impl Doc {
         for (k, val) in obj {
             match (props.get(k), &extra) {
                 (Some(p), _) => self.validate(val, p, &format!("{path}.{k}"))?,
-                (None, Some(e)) if e.is_object() => self.validate(val, e, &format!("{path}.{k}"))?,
+                (None, Some(e)) if e.is_object() => {
+                    self.validate(val, e, &format!("{path}.{k}"))?
+                }
                 (None, None) if props.is_empty() => {}
                 (None, _) => return Err(format!("{path}: {k:?} is not in the schema")),
             }
@@ -212,7 +244,10 @@ impl Doc {
         }
         if schema.get("oneOf").is_some() {
             let tag_key = schema["discriminator"]["propertyName"].as_str().unwrap();
-            let tag = obj.get(tag_key).and_then(Value::as_str).ok_or(format!("{path}: no {tag_key}"))?;
+            let tag = obj
+                .get(tag_key)
+                .and_then(Value::as_str)
+                .ok_or(format!("{path}: no {tag_key}"))?;
             let branch = schema["discriminator"]["mapping"][tag]
                 .as_str()
                 .ok_or(format!("{path}: unknown {tag_key} {tag:?}"))?;
@@ -272,7 +307,10 @@ fn id_for(pattern: &str) -> String {
 fn matches_id(pattern: &str, s: &str) -> bool {
     prefixes(pattern).iter().any(|p| {
         s.strip_prefix(p.as_str()).is_some_and(|rest| {
-            rest.len() == 26 && rest.chars().all(|c| "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(c))
+            rest.len() == 26
+                && rest
+                    .chars()
+                    .all(|c| "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(c))
         })
     })
 }
@@ -302,24 +340,124 @@ struct Op {
 }
 
 const OPS: &[Op] = &[
-    Op { method: "get", path: "/v1/rooms", query: &[], headers: &[], body: None, response: Some("RoomList") },
-    Op { method: "get", path: "/v1/rooms/{id}/messages", query: &["after", "before", "limit"], headers: &[], body: None, response: Some("MessageList") },
-    Op { method: "post", path: "/v1/rooms/{id}/messages", query: &[], headers: &["Idempotency-Key"], body: Some("MessageDraft"), response: Some("Accepted") },
-    Op { method: "post", path: "/v1/rooms/{id}/typing", query: &[], headers: &[], body: Some("TypingBody"), response: None },
-    Op { method: "post", path: "/v1/messages/{id}/actions", query: &[], headers: &["Idempotency-Key"], body: Some("Action"), response: Some("Accepted") },
-    Op { method: "get", path: "/v1/requests", query: &["status", "direction", "room"], headers: &[], body: None, response: Some("RequestList") },
-    Op { method: "post", path: "/v1/requests/{id}", query: &[], headers: &[], body: Some("UpdateRequest"), response: Some("RequestView") },
-    Op { method: "get", path: "/v1/agents/{id}/letters", query: &["limit", "before", "before_id"], headers: &[], body: None, response: Some("LetterList") },
-    Op { method: "post", path: "/v1/agents/{id}/letters/{letter_id}/reply", query: &[], headers: &["Idempotency-Key"], body: Some("SendLetter"), response: Some("LetterSent") },
-    Op { method: "post", path: "/v1/agents/{id}/letters/{letter_id}/read", query: &[], headers: &[], body: None, response: None },
-    Op { method: "post", path: "/v1/agents/{id}/letters/{letter_id}/archive", query: &[], headers: &[], body: None, response: None },
-    Op { method: "get", path: "/v1/agents/{id}/memories", query: &["q", "limit"], headers: &[], body: None, response: Some("MemoryList") },
-    Op { method: "post", path: "/v1/rooms/{id}/facts", query: &[], headers: &[], body: Some("CreateFact"), response: Some("FactView") },
-    Op { method: "patch", path: "/v1/facts/{id}", query: &[], headers: &[], body: Some("UpdateFact"), response: Some("FactView") },
+    Op {
+        method: "get",
+        path: "/v1/rooms",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("RoomList"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/rooms/{id}/messages",
+        query: &["after", "before", "limit"],
+        headers: &[],
+        body: None,
+        response: Some("MessageList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/rooms/{id}/messages",
+        query: &[],
+        headers: &["Idempotency-Key"],
+        body: Some("MessageDraft"),
+        response: Some("Accepted"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/rooms/{id}/typing",
+        query: &[],
+        headers: &[],
+        body: Some("TypingBody"),
+        response: None,
+    },
+    Op {
+        method: "post",
+        path: "/v1/messages/{id}/actions",
+        query: &[],
+        headers: &["Idempotency-Key"],
+        body: Some("Action"),
+        response: Some("Accepted"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/requests",
+        query: &["status", "direction", "room"],
+        headers: &[],
+        body: None,
+        response: Some("RequestList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/requests/{id}",
+        query: &[],
+        headers: &[],
+        body: Some("UpdateRequest"),
+        response: Some("RequestView"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/agents/{id}/letters",
+        query: &["limit", "before", "before_id"],
+        headers: &[],
+        body: None,
+        response: Some("LetterList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/agents/{id}/letters/{letter_id}/reply",
+        query: &[],
+        headers: &["Idempotency-Key"],
+        body: Some("SendLetter"),
+        response: Some("LetterSent"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/agents/{id}/letters/{letter_id}/read",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: None,
+    },
+    Op {
+        method: "post",
+        path: "/v1/agents/{id}/letters/{letter_id}/archive",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: None,
+    },
+    Op {
+        method: "get",
+        path: "/v1/agents/{id}/memories",
+        query: &["q", "limit"],
+        headers: &[],
+        body: None,
+        response: Some("MemoryList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/rooms/{id}/facts",
+        query: &[],
+        headers: &[],
+        body: Some("CreateFact"),
+        response: Some("FactView"),
+    },
+    Op {
+        method: "patch",
+        path: "/v1/facts/{id}",
+        query: &[],
+        headers: &[],
+        body: Some("UpdateFact"),
+        response: Some("FactView"),
+    },
 ];
 
 fn schema_name(v: &Value) -> Option<&str> {
-    v["content"]["application/json"]["schema"]["$ref"].as_str().map(Doc::name_of)
+    v["content"]["application/json"]["schema"]["$ref"]
+        .as_str()
+        .map(Doc::name_of)
 }
 
 #[test]
@@ -327,18 +465,43 @@ fn every_operation_the_client_calls_is_in_the_contract() {
     let doc = Doc::openapi();
     for op in OPS {
         let o = &doc.root["paths"][op.path][op.method];
-        assert!(o.is_object(), "{} {} is not in openapi.json", op.method, op.path);
+        assert!(
+            o.is_object(),
+            "{} {} is not in openapi.json",
+            op.method,
+            op.path
+        );
         let params: Vec<(&str, &str)> = o["parameters"]
             .as_array()
-            .map(|ps| ps.iter().map(|p| (p["in"].as_str().unwrap(), p["name"].as_str().unwrap())).collect())
+            .map(|ps| {
+                ps.iter()
+                    .map(|p| (p["in"].as_str().unwrap(), p["name"].as_str().unwrap()))
+                    .collect()
+            })
             .unwrap_or_default();
         for q in op.query {
-            assert!(params.contains(&("query", q)), "{} {}: no query {q}", op.method, op.path);
+            assert!(
+                params.contains(&("query", q)),
+                "{} {}: no query {q}",
+                op.method,
+                op.path
+            );
         }
         for h in op.headers {
-            assert!(params.contains(&("header", h)), "{} {}: no header {h}", op.method, op.path);
+            assert!(
+                params.contains(&("header", h)),
+                "{} {}: no header {h}",
+                op.method,
+                op.path
+            );
         }
-        assert_eq!(o.get("requestBody").and_then(schema_name), op.body, "{} {} body", op.method, op.path);
+        assert_eq!(
+            o.get("requestBody").and_then(schema_name),
+            op.body,
+            "{} {} body",
+            op.method,
+            op.path
+        );
         let ok = o["responses"]
             .as_object()
             .unwrap()
@@ -347,7 +510,13 @@ fn every_operation_the_client_calls_is_in_the_contract() {
             .map(|(_, r)| schema_name(r))
             .unwrap();
         assert_eq!(ok, op.response, "{} {} response", op.method, op.path);
-        assert_eq!(schema_name(&o["responses"]["default"]), Some("Error"), "{} {} errors", op.method, op.path);
+        assert_eq!(
+            schema_name(&o["responses"]["default"]),
+            Some("Error"),
+            "{} {} errors",
+            op.method,
+            op.path
+        );
     }
 }
 
@@ -387,16 +556,27 @@ fn responses_decode_and_round_trip() {
 fn every_envelope(doc: &mut Doc, name: &str) {
     let mut seen = 0;
     for tag in doc.tags(name) {
-        let blocks = if tag == "block" { doc.tags("Block") } else { vec![String::new()] };
+        let blocks = if tag == "block" {
+            doc.tags("Block")
+        } else {
+            vec![String::new()]
+        };
         for block in blocks {
             doc.choose.insert(name.into(), tag.clone());
             doc.choose.insert("Block".into(), block.clone());
             let m: Message = round_trip(doc, name);
-            assert!(!matches!(m.body, MessageBody::Unknown(_)), "{tag}/{block} decoded as Unknown");
+            assert!(
+                !matches!(m.body, MessageBody::Unknown(_)),
+                "{tag}/{block} decoded as Unknown"
+            );
             seen += 1;
         }
     }
-    assert_eq!(seen, 3 + doc.tags("Block").len(), "every type and block was tried");
+    assert_eq!(
+        seen,
+        3 + doc.tags("Block").len(),
+        "every type and block was tried"
+    );
 }
 
 #[test]
@@ -416,9 +596,24 @@ fn envelopes_decode_every_type_and_block() {
 fn request_bodies_match_the_contract() {
     let doc = Doc::openapi();
     let room = RoomId::new();
-    doc.check("UpdateRequest", &UpdateRequest { status: RequestStatus::Done, note: Some("shipped".into()) });
-    doc.check("UpdateRequest", &UpdateRequest { status: RequestStatus::Accepted, note: None });
-    doc.check("CreateFact", &CreateFact::new(FactKind::Decision, "ship friday"));
+    doc.check(
+        "UpdateRequest",
+        &UpdateRequest {
+            status: RequestStatus::Done,
+            note: Some("shipped".into()),
+        },
+    );
+    doc.check(
+        "UpdateRequest",
+        &UpdateRequest {
+            status: RequestStatus::Accepted,
+            note: None,
+        },
+    );
+    doc.check(
+        "CreateFact",
+        &CreateFact::new(FactKind::Decision, "ship friday"),
+    );
     doc.check(
         "CreateFact",
         &CreateFact {
@@ -429,13 +624,42 @@ fn request_bodies_match_the_contract() {
             url: Some("https://x".into()),
         },
     );
-    doc.check("UpdateFact", &UpdateFact { text: Some("x".into()), status: Some(FactStatus::Resolved), confirmed: Some(true) });
+    doc.check(
+        "UpdateFact",
+        &UpdateFact {
+            text: Some("x".into()),
+            status: Some(FactStatus::Resolved),
+            confirmed: Some(true),
+        },
+    );
     doc.check("UpdateFact", &UpdateFact::default());
-    doc.check("SendLetter", &SendLetter { text: "hi".into(), to: None });
-    doc.check("SendLetter", &SendLetter { text: "hi".into(), to: Some("a@b.c".into()) });
-    doc.check("TypingBody", &TypingBody { text: Some("Reading".into()) });
+    doc.check(
+        "SendLetter",
+        &SendLetter {
+            text: "hi".into(),
+            to: None,
+        },
+    );
+    doc.check(
+        "SendLetter",
+        &SendLetter {
+            text: "hi".into(),
+            to: Some("a@b.c".into()),
+        },
+    );
+    doc.check(
+        "TypingBody",
+        &TypingBody {
+            text: Some("Reading".into()),
+        },
+    );
     doc.check("TypingBody", &TypingBody::default());
-    doc.check("Action", &Action::Vote { option_id: "a".into() });
+    doc.check(
+        "Action",
+        &Action::Vote {
+            option_id: "a".into(),
+        },
+    );
     doc.check("Action", &Action::Approve);
     let mut draft = text("hello");
     draft.correlation_id = Some(MessageId::new());
@@ -459,7 +683,10 @@ fn every_server_frame_decodes() {
         let example = doc.example(&doc.schema("ServerFrame"), Some("ServerFrame"));
         let frame: ServerFrame = serde_json::from_value(example.clone())
             .unwrap_or_else(|e| panic!("{op} doesn't decode: {e}\n{example:#}"));
-        assert!(!matches!(frame, ServerFrame::Unknown(_)), "{op} decoded as Unknown");
+        assert!(
+            !matches!(frame, ServerFrame::Unknown(_)),
+            "{op} decoded as Unknown"
+        );
     }
 }
 
@@ -470,13 +697,31 @@ fn client_frames_match_the_contract() {
     let mut draft = text("hi");
     draft.client_id = Some("c1".into());
     for frame in [
-        ClientFrame::Subscribe { room: room.clone(), after: Some(3) },
-        ClientFrame::Subscribe { room: room.clone(), after: None },
+        ClientFrame::Subscribe {
+            room: room.clone(),
+            after: Some(3),
+        },
+        ClientFrame::Subscribe {
+            room: room.clone(),
+            after: None,
+        },
         ClientFrame::Unsubscribe { room: room.clone() },
-        ClientFrame::Send(Box::new(SendFrame { room: room.clone(), draft })),
-        ClientFrame::Typing { room: room.clone(), text: Some("Reading".into()) },
-        ClientFrame::Typing { room: room.clone(), text: None },
-        ClientFrame::Ack { room: room.clone(), seq: 9 },
+        ClientFrame::Send(Box::new(SendFrame {
+            room: room.clone(),
+            draft,
+        })),
+        ClientFrame::Typing {
+            room: room.clone(),
+            text: Some("Reading".into()),
+        },
+        ClientFrame::Typing {
+            room: room.clone(),
+            text: None,
+        },
+        ClientFrame::Ack {
+            room: room.clone(),
+            seq: 9,
+        },
         ClientFrame::Ping,
     ] {
         doc.check("ClientFrame", &frame);
@@ -491,14 +736,23 @@ fn enum_values(doc: &Doc, schema: &Value) -> Vec<String> {
         Some(r) => doc.resolve(r).clone(),
         None => schema.clone(),
     };
-    s["enum"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()
+    s["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
 }
 
 macro_rules! knows_all {
     ($doc:expr, $schema:expr, $ty:ident) => {
         for v in enum_values(&$doc, &$schema) {
             let parsed = $ty::from(v.as_str());
-            assert!(!matches!(parsed, $ty::Unknown(_)), "{} doesn't know {v:?}", stringify!($ty));
+            assert!(
+                !matches!(parsed, $ty::Unknown(_)),
+                "{} doesn't know {v:?}",
+                stringify!($ty)
+            );
             assert_eq!(parsed.as_str(), v);
         }
     };
@@ -516,7 +770,11 @@ fn string_enums_know_every_contract_value() {
     knows_all!(api, api.schema("FactKind"), FactKind);
     knows_all!(api, api.schema("FactStatus"), FactStatus);
     knows_all!(api, api.schema("ApprovalDecision"), ApprovalDecision);
-    knows_all!(socket, socket.schema("UnsubscribeReason"), UnsubscribeReason);
+    knows_all!(
+        socket,
+        socket.schema("UnsubscribeReason"),
+        UnsubscribeReason
+    );
     let letter = api.schema("StoredLetter");
     knows_all!(api, letter["properties"]["direction"], LetterDirection);
     knows_all!(api, letter["properties"]["status"], LetterStatus);
@@ -524,12 +782,16 @@ fn string_enums_know_every_contract_value() {
 
 #[test]
 fn unknown_values_decode_to_unknown() {
-    let frame: ServerFrame = serde_json::from_value(json!({ "op": "presence", "who": [] })).unwrap();
+    let frame: ServerFrame =
+        serde_json::from_value(json!({ "op": "presence", "who": [] })).unwrap();
     assert!(matches!(frame, ServerFrame::Unknown(v) if v["op"] == "presence"));
 
     let trust: Trust = serde_json::from_value(json!("verified")).unwrap();
     assert_eq!(trust, Trust::Unknown("verified".into()));
-    assert!(!trust.is_connected(), "an unknown trust label is not trusted");
+    assert!(
+        !trust.is_connected(),
+        "an unknown trust label is not trusted"
+    );
 
     let doc = Doc::openapi();
     let mut env = doc.example(&doc.schema("Envelope"), Some("Envelope"));
@@ -541,5 +803,7 @@ fn unknown_values_decode_to_unknown() {
     assert_eq!(serde_json::to_value(&m).unwrap()["body"], env["body"]);
 
     let state: MessageState = serde_json::from_value(json!({ "state": "escalated" })).unwrap();
-    assert!(matches!(state, MessageState::Approval(a) if a.state == ApprovalDecision::Unknown("escalated".into())));
+    assert!(
+        matches!(state, MessageState::Approval(a) if a.state == ApprovalDecision::Unknown("escalated".into()))
+    );
 }
