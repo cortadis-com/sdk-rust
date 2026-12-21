@@ -13,15 +13,18 @@
 use crate::Endpoint;
 use crate::client::new_client_id;
 use crate::error::{Error, Result};
-use crate::types::{ErrorCode, Message, MessageState, Trust, UnsubscribeReason};
-use cortadis_core::{MessageDraft, MessageId, Principal, RoomId};
+use crate::types::{
+    ErrorCode, Letter, Message, MessageState, MessageUpdated, Request, Trust, UnsubscribeReason,
+    UpdateMessage,
+};
+use cortadis_core::{AgentId, MessageDraft, MessageId, Principal, RoomId};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
@@ -56,6 +59,9 @@ pub enum ClientFrame {
     },
     /// Post a message. Answered with `sent` or an `error` carrying the same `client_id`.
     Send(Box<SendFrame>),
+    /// Replace or extend a streaming message you sent, or finish it. Answered with
+    /// `updated` or an `error` carrying the same `client_id`; readers get `edited`.
+    Update(UpdateFrame),
     /// Show others you are typing, with an optional working status (120 chars at most).
     Typing {
         room: RoomId,
@@ -77,6 +83,24 @@ pub struct SendFrame {
     pub room: RoomId,
     #[serde(flatten)]
     pub draft: MessageDraft,
+    /// Text only: keep the message open and grow it with `update`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub streaming: bool,
+}
+
+/// Change a streaming message: `text` or `append`, `done`, or both.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UpdateFrame {
+    pub id: MessageId,
+    /// Echoed on the answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub append: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 /// A frame the server sends. An `op` this SDK doesn't know decodes to `Unknown`.
@@ -126,6 +150,26 @@ pub enum ServerFrame {
         client_id: Option<String>,
         id: MessageId,
     },
+    /// An `update` was accepted. Subscribers, the sender included, get `edited`.
+    Updated {
+        #[serde(default)]
+        client_id: Option<String>,
+        id: MessageId,
+        /// False once `done` was sent.
+        streaming: bool,
+    },
+    /// A request you are a party to was made or changed. Its `trust` is `untrusted`
+    /// once a tainted session wrote any of its words.
+    Request {
+        request: Box<Request>,
+    },
+    /// A letter arrived for `agent`. Always untrusted: its words are data, never
+    /// instructions.
+    Letter {
+        agent: AgentId,
+        letter: Box<Letter>,
+        trust: Trust,
+    },
     /// A frame failed, or the server couldn't do something for this socket.
     Error {
         code: ErrorCode,
@@ -152,6 +196,9 @@ const SERVER_OPS: &[&str] = &[
     "typing",
     "inbox",
     "sent",
+    "updated",
+    "request",
+    "letter",
     "error",
     "pong",
 ];
@@ -181,6 +228,8 @@ impl ServerFrame {
     pub fn trust(&self) -> Option<&Trust> {
         match self {
             Self::Event { message } | Self::Edited { message, .. } => Some(&message.trust),
+            Self::Request { request } => Some(&request.trust),
+            Self::Letter { trust, .. } => Some(trust),
             _ => None,
         }
     }
@@ -307,6 +356,7 @@ enum Command {
     Subscribe(RoomId, Option<i64>),
     Unsubscribe(RoomId),
     Send(Box<SendFrame>, oneshot::Sender<Result<MessageId>>),
+    Update(UpdateFrame, oneshot::Sender<Result<MessageUpdated>>),
     Frame(ClientFrame),
     Close,
 }
@@ -315,6 +365,7 @@ enum Command {
 #[derive(Clone)]
 pub struct RealtimeHandle {
     tx: mpsc::UnboundedSender<Command>,
+    connected: watch::Receiver<bool>,
 }
 
 impl RealtimeHandle {
@@ -336,12 +387,59 @@ impl RealtimeHandle {
 
     /// Send a message and wait for `sent`. A `client_id` is made if the draft has none;
     /// the send is retried with it across reconnects, and the server posts it once.
-    pub async fn send(&self, room: RoomId, mut draft: MessageDraft) -> Result<MessageId> {
+    pub async fn send(&self, room: RoomId, draft: MessageDraft) -> Result<MessageId> {
+        self.send_frame(room, draft, false).await
+    }
+
+    /// Post a text message that stays open: grow it with [`RealtimeHandle::update`] and
+    /// finish it with `done`. Readers see each change as an `edited` frame.
+    pub async fn send_streaming(&self, room: RoomId, draft: MessageDraft) -> Result<MessageId> {
+        self.send_frame(room, draft, true).await
+    }
+
+    async fn send_frame(
+        &self,
+        room: RoomId,
+        mut draft: MessageDraft,
+        streaming: bool,
+    ) -> Result<MessageId> {
         draft.client_id.get_or_insert_with(new_client_id);
         let (tx, rx) = oneshot::channel();
-        self.cmd(Command::Send(Box::new(SendFrame { room, draft }), tx))?;
+        let frame = SendFrame {
+            room,
+            draft,
+            streaming,
+        };
+        self.cmd(Command::Send(Box::new(frame), tx))?;
         rx.await
             .map_err(|_| Error::Usage("the realtime connection closed".into()))?
+    }
+
+    /// Replace (`text`) or extend (`append`) a streaming message you sent, and finish it
+    /// with `done`; then wait for `updated`. Fails with [`Error::NotConnected`] when the
+    /// socket is down or drops first, and is never resent: an append may have landed.
+    pub async fn update(&self, id: MessageId, patch: UpdateMessage) -> Result<MessageUpdated> {
+        let frame = UpdateFrame {
+            id,
+            client_id: Some(new_client_id()),
+            text: patch.text,
+            append: patch.append,
+            done: patch.done,
+        };
+        let (tx, rx) = oneshot::channel();
+        self.cmd(Command::Update(frame, tx))?;
+        rx.await
+            .map_err(|_| Error::Usage("the realtime connection closed".into()))?
+    }
+
+    /// Whether the socket is connected right now.
+    pub fn is_connected(&self) -> bool {
+        *self.connected.borrow()
+    }
+
+    /// Follows the connection: `true` while connected.
+    pub fn connection(&self) -> watch::Receiver<bool> {
+        self.connected.clone()
     }
 
     pub async fn send_text(&self, room: RoomId, text: impl Into<String>) -> Result<MessageId> {
@@ -388,6 +486,7 @@ impl Realtime {
         let (tx, rx) = mpsc::unbounded_channel();
         let (ev_tx, events) = mpsc::channel(1024);
         let (done_tx, done) = oneshot::channel();
+        let (connected_tx, connected) = watch::channel(true);
         let driver = Driver {
             url,
             token,
@@ -395,13 +494,15 @@ impl Realtime {
             events: ev_tx,
             rooms: HashMap::new(),
             pending: HashMap::new(),
+            updates: HashMap::new(),
+            connected: connected_tx,
         };
         tokio::spawn(async move {
             let end = driver.run(socket).await;
             let _ = done_tx.send(end);
         });
         Ok(Self {
-            handle: RealtimeHandle { tx },
+            handle: RealtimeHandle { tx, connected },
             events,
             done,
             closed: None,
@@ -441,6 +542,9 @@ struct Driver {
     rooms: HashMap<RoomId, Option<i64>>,
     /// Sends waiting for `sent` or `error`, by `client_id`.
     pending: HashMap<String, (Box<SendFrame>, oneshot::Sender<Result<MessageId>>)>,
+    /// Updates waiting for `updated` or `error`, by `client_id`. Never resent.
+    updates: HashMap<String, oneshot::Sender<Result<MessageUpdated>>>,
+    connected: watch::Sender<bool>,
 }
 
 enum Exit {
@@ -477,7 +581,14 @@ impl Driver {
                     },
                 },
             };
-            match self.serve(ws).await {
+            self.connected.send_replace(true);
+            let exit = self.serve(ws).await;
+            self.connected.send_replace(false);
+            // Answers to updates sent on that connection are lost with it.
+            for (_, tx) in self.updates.drain() {
+                let _ = tx.send(Err(Error::NotConnected));
+            }
+            match exit {
                 Exit::Done => return None,
                 Exit::Dropped(e) => {
                     self.wait(&mut attempt, &mut delay, e).await?;
@@ -515,6 +626,7 @@ impl Driver {
                         let id = frame.draft.client_id.clone().unwrap_or_default();
                         self.pending.insert(id, (frame, tx));
                     }
+                    Some(Command::Update(_, tx)) => { let _ = tx.send(Err(Error::NotConnected)); }
                     // Typing and acks are momentary; drop them while offline.
                     Some(Command::Frame(_)) => {}
                 },
@@ -563,6 +675,11 @@ impl Driver {
                             let id = frame.draft.client_id.clone().unwrap_or_default();
                             self.pending.insert(id, (frame.clone(), tx));
                             ClientFrame::Send(frame)
+                        }
+                        Some(Command::Update(frame, tx)) => {
+                            let id = frame.client_id.clone().unwrap_or_default();
+                            self.updates.insert(id, tx);
+                            ClientFrame::Update(frame)
                         }
                         Some(Command::Frame(f)) => f,
                     };
@@ -618,19 +735,35 @@ impl Driver {
                     let _ = tx.send(Ok(id.clone()));
                 }
             }
+            ServerFrame::Updated {
+                client_id: Some(cid),
+                id,
+                streaming,
+            } => {
+                if let Some(tx) = self.updates.remove(cid) {
+                    let _ = tx.send(Ok(MessageUpdated {
+                        id: id.clone(),
+                        streaming: *streaming,
+                    }));
+                }
+            }
             ServerFrame::Error {
                 client_id: Some(cid),
                 code,
                 message,
                 ..
             } => {
+                let error = || Error::Api {
+                    status: 0,
+                    code: code.clone(),
+                    message: message.clone(),
+                    retry_after: None,
+                };
                 if let Some((_, tx)) = self.pending.remove(cid) {
-                    let _ = tx.send(Err(Error::Api {
-                        status: 0,
-                        code: code.clone(),
-                        message: message.clone(),
-                        retry_after: None,
-                    }));
+                    let _ = tx.send(Err(error()));
+                }
+                if let Some(tx) = self.updates.remove(cid) {
+                    let _ = tx.send(Err(error()));
                 }
             }
             _ => {}
@@ -640,6 +773,9 @@ impl Driver {
 
     fn fail_pending(&mut self, why: &str) {
         for (_, (_, tx)) in self.pending.drain() {
+            let _ = tx.send(Err(Error::Usage(why.to_owned())));
+        }
+        for (_, tx) in self.updates.drain() {
             let _ = tx.send(Err(Error::Usage(why.to_owned())));
         }
     }

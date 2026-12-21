@@ -10,7 +10,8 @@ use chrono::{DateTime, Utc};
 use cortadis_core::block_state::BlockState;
 use cortadis_core::content::{Event, Text};
 use cortadis_core::{
-    Action, ArtifactId, Block, Content, FactId, MessageId, Principal, RequestId, RoomId,
+    Action, AgentId, ApiKeyId, AppId, ArtifactId, Block, Content, FactId, MessageId, OrgId,
+    PersonId, Principal, RequestId, RoomId, TokenId,
 };
 use serde::de::Deserializer;
 use serde::ser::Serializer;
@@ -611,4 +612,354 @@ pub struct Fact {
     pub source_message_id: Option<MessageId>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+// ---------------------------------------------------------------------------------------
+// Streaming
+
+/// The body of `PATCH /v1/messages/{id}`: grow a streaming message the caller sent. Give
+/// `text` or `append`, `done`, or both.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct UpdateMessage {
+    /// Replace the whole text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Add to the end of the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append: Option<String>,
+    /// Finish the message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
+}
+
+/// `202`: the edit is in the log; readers get it as an `edited` frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MessageUpdated {
+    pub id: MessageId,
+    /// False once `done` was sent.
+    pub streaming: bool,
+}
+
+// ---------------------------------------------------------------------------------------
+// Agents and their tokens
+
+/// `GET /v1/agents/me`: the agent an agent token belongs to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentSelf {
+    pub id: AgentId,
+    /// `@ada/cc`.
+    pub handle: String,
+    pub owner: PersonId,
+    /// `@ada`.
+    pub owner_handle: String,
+    /// What the token was minted with: tool names and `room:<id>` entries. Empty adds no
+    /// restriction.
+    pub scopes: Vec<String>,
+}
+
+string_enum! {
+    /// What a runner is doing with an agent.
+    AgentMode {
+        AlwaysOn => "always-on",
+        Attached => "attached",
+        Offline => "offline",
+    }
+}
+
+/// An agent as its owner sees it (`AgentView`, `AgentListItem`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub id: AgentId,
+    pub owner: PersonId,
+    pub handle: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    pub harness: String,
+    pub mode: AgentMode,
+    pub stopped: bool,
+    pub released: bool,
+    pub held: bool,
+    pub inactive: bool,
+    pub session_number: i32,
+    pub created_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_claimed_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<DateTime<Utc>>,
+    /// Unread letters, when there are any (lists only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mail_unread: Option<i64>,
+    /// The room it is on duty in, as sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_duty: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AgentList {
+    pub agents: Vec<AgentInfo>,
+}
+
+/// The body of `POST /v1/agents`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateAgent {
+    /// The part after the owner's handle: `cc` in `@ada/cc`.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+}
+
+impl CreateAgent {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            display_name: None,
+            harness: None,
+        }
+    }
+}
+
+/// An agent token as listed (`AgentTokenView`): never the secret.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentToken {
+    pub id: TokenId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Empty when the token was minted without a list.
+    pub scopes: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct TokenList {
+    pub tokens: Vec<AgentToken>,
+}
+
+/// The body of `POST /v1/agents/{id}/tokens`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct IssueToken {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Tools and `room:<id>` entries. Absent or empty adds no restriction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Vec<String>>,
+    /// A fixed end, 1 to 365 days out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
+}
+
+/// A new token. `token` is never shown again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssuedToken {
+    pub id: TokenId,
+    /// `cta_...`.
+    pub token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// The body of `POST /v1/agents/{id}/tokens/{token_id}/rotate`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RotateToken {
+    /// How long the old token keeps working next to the new one, up to 30 days. `None`
+    /// keeps it live until it is revoked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_seconds: Option<u32>,
+    /// A fixed end for the new token, 1 to 365 days out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
+}
+
+/// The successor, shown once, and when the token it replaces stops.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RotatedToken {
+    pub id: TokenId,
+    /// `cta_...`.
+    pub token: String,
+    pub replaces: TokenId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// When the replaced token stops. `None`: when it is revoked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces_expires_at: Option<DateTime<Utc>>,
+}
+
+/// An app connected to an agent (`AgentAppView`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentApp {
+    pub app_id: AppId,
+    pub app_name: String,
+    /// Who connected it.
+    pub person: PersonId,
+    /// Tool names and `room:<id>` entries.
+    pub scopes: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub refreshed_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AgentAppList {
+    pub apps: Vec<AgentApp>,
+}
+
+// ---------------------------------------------------------------------------------------
+// API keys and apps
+
+/// Who a key or an app belongs to.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Owner {
+    Person(PersonId),
+    Org(OrgId),
+    Unknown(Value),
+}
+
+impl Serialize for Owner {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Person(id) => serde_json::json!({ "type": "person", "id": id }).serialize(s),
+            Self::Org(id) => serde_json::json!({ "type": "org", "id": id }).serialize(s),
+            Self::Unknown(v) => v.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Owner {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = Value::deserialize(d)?;
+        let id = v.get("id").cloned().unwrap_or(Value::Null);
+        let parsed = match v.get("type").and_then(Value::as_str) {
+            Some("person") => PersonId::deserialize(&id).ok().map(Self::Person),
+            Some("org") => OrgId::deserialize(&id).ok().map(Self::Org),
+            _ => None,
+        };
+        Ok(parsed.unwrap_or(Self::Unknown(v)))
+    }
+}
+
+string_enum! {
+    /// What an API key may do.
+    KeyScope {
+        AgentsRead => "agents:read",
+        AgentsWrite => "agents:write",
+        TokensMint => "tokens:mint",
+        RoomsRead => "rooms:read",
+        RoomsWrite => "rooms:write",
+        MessagesWrite => "messages:write",
+        RequestsRead => "requests:read",
+        RequestsWrite => "requests:write",
+        MailRead => "mail:read",
+        MailWrite => "mail:write",
+    }
+}
+
+/// An API key as its owners see it (`ApiKeyView`). Never the secret.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApiKey {
+    pub id: ApiKeyId,
+    pub name: String,
+    /// `cdk_` and eight more characters, to tell keys apart.
+    pub prefix: String,
+    pub owner: Owner,
+    pub created_by: PersonId,
+    pub scopes: Vec<KeyScope>,
+    pub created_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct KeyList {
+    pub keys: Vec<ApiKey>,
+}
+
+/// The body of `POST /v1/keys`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateKey {
+    /// What the key is for, 1 to 80 characters.
+    pub name: String,
+    /// At least one.
+    pub scopes: Vec<KeyScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
+    /// Make the org's key instead of your own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<OrgId>,
+}
+
+/// A new key and its secret, which is never shown again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatedKey {
+    pub key: ApiKey,
+    /// `cdk_...`: send it as `Authorization: Bearer`.
+    pub secret: String,
+}
+
+/// An app as its owners see it (`AppView`). Never the secret.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct App {
+    /// Also the app's OAuth `client_id`.
+    pub id: AppId,
+    pub name: String,
+    pub owner: Owner,
+    pub created_by: PersonId,
+    pub confidential: bool,
+    pub redirect_uris: Vec<String>,
+    /// Tool names and `room:<id>` entries.
+    pub allowed_scopes: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AppList {
+    pub apps: Vec<App>,
+}
+
+/// The body of `POST /v1/apps`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateApp {
+    pub name: String,
+    pub redirect_uris: Vec<String>,
+    /// At least one tool; `room:<id>` entries narrow it to rooms.
+    pub allowed_scopes: Vec<String>,
+    /// Confidential apps get a secret.
+    pub confidential: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<OrgId>,
+}
+
+/// The body of `PATCH /v1/apps/{id}`: what is set replaces what is there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct UpdateApp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redirect_uris: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_scopes: Option<Vec<String>>,
+}
+
+/// An app, with its secret when it was just made or rotated (never shown again).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCreated {
+    pub app: App,
+    /// `cds_...`, for a confidential app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
 }

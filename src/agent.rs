@@ -29,9 +29,10 @@ use crate::Endpoint;
 use crate::client::{Client, RequestFilter, text_draft};
 use crate::error::{BoxError, Error, Result};
 use crate::realtime::{Realtime, RealtimeEvent, RealtimeHandle, ServerFrame};
+use crate::stream::{ReplyStream, Transport};
 use crate::types::{
-    Letter, LetterDirection, Message, MessageBody, Request, RequestDirection, RequestStatus,
-    SendLetter, Trust, UpdateRequest,
+    Letter, LetterDirection, LetterStatus, Message, MessageBody, Request, RequestDirection,
+    RequestStatus, SendLetter, Trust, UpdateRequest,
 };
 use chrono::{DateTime, Utc};
 use cortadis_core::{AgentId, MessageDraft, MessageId, Principal, RequestId, RoomId};
@@ -164,6 +165,35 @@ impl Context {
         }
     }
 
+    /// A reply written in parts, where [`Context::reply`] would post:
+    /// [`ReplyStream::append`] as chunks come, then [`ReplyStream::finish`]. For a
+    /// message it goes over the socket when connected and REST otherwise; for a request,
+    /// over REST. Letters are answered by mail, so not for them.
+    pub fn stream(&self) -> Result<ReplyStream> {
+        let transport = match &self.origin {
+            Origin::Message {
+                room,
+                id,
+                thread_id,
+            } => Transport::agent(
+                self.client.clone(),
+                self.realtime.clone(),
+                room.clone(),
+                Some(id.clone()),
+                thread_id.clone(),
+            ),
+            Origin::Request { room, .. } => {
+                Transport::rest(self.client.clone(), room.clone(), None, None)
+            }
+            Origin::Letter { .. } => {
+                return Err(Error::Usage(
+                    "letters are answered by mail: use reply".into(),
+                ));
+            }
+        };
+        Ok(ReplyStream::new(transport))
+    }
+
     /// Send any draft (a block, an action) to the item's room.
     pub async fn send(&self, draft: MessageDraft) -> Result<MessageId> {
         let room = self
@@ -220,7 +250,7 @@ pub struct AgentBuilder {
     endpoint: Endpoint,
     agent_id: Option<AgentId>,
     rooms: Option<Vec<RoomId>>,
-    poll_every: Duration,
+    fallback_poll_every: Duration,
     grace: Duration,
     typing: bool,
     on_message: Option<Handler<Message>>,
@@ -235,23 +265,25 @@ impl AgentBuilder {
         self
     }
 
-    /// The agent's own ID. Needed for `on_letter`; also lets the agent skip its own
-    /// messages from the first one (otherwise it learns its ID from its first send).
+    /// The agent's own ID. Optional: by default the agent looks it up with
+    /// `GET /v1/agents/me` when it starts.
     pub fn agent_id(mut self, id: AgentId) -> Self {
         self.agent_id = Some(id);
         self
     }
 
-    /// Only these rooms. By default: every room the agent is in, checked again every
-    /// poll so new rooms are picked up.
+    /// Only these rooms. By default: every room the agent is in, and rooms it joins
+    /// later (from `inbox` frames).
     pub fn rooms(mut self, rooms: impl IntoIterator<Item = RoomId>) -> Self {
         self.rooms = Some(rooms.into_iter().collect());
         self
     }
 
-    /// How often to poll for requests, letters and new rooms. 15 seconds by default.
-    pub fn poll_every(mut self, every: Duration) -> Self {
-        self.poll_every = every;
+    /// While the socket is down, how often to read requests and letters over REST. 60
+    /// seconds by default. While it is up they are pushed as `request` and `letter`
+    /// frames, and nothing is polled.
+    pub fn fallback_poll_every(mut self, every: Duration) -> Self {
+        self.fallback_poll_every = every;
         self
     }
 
@@ -268,8 +300,9 @@ impl AgentBuilder {
     }
 
     /// Handle each new message in the agent's rooms: not its own, not system lines,
-    /// and not the history from before it started. Per room, one at a time, in order;
-    /// each is acked once its handler returns.
+    /// and not the history from before it started. A streamed message is handled once,
+    /// when its sender finishes it. Per room, one at a time, in order; each is acked once
+    /// its handler returns.
     pub fn on_message<F, Fut, E>(mut self, f: F) -> Self
     where
         F: Fn(Context, Message) -> Fut + Send + Sync + 'static,
@@ -281,7 +314,9 @@ impl AgentBuilder {
     }
 
     /// Handle each open request assigned to the agent, once (including ones open
-    /// when it starts).
+    /// when it starts). Requests are pushed on the socket, and read over REST at start,
+    /// after a reconnect and while the socket is down. If the handler fails, the
+    /// request is offered again at the next catch-up.
     pub fn on_request<F, Fut, E>(mut self, f: F) -> Self
     where
         F: Fn(Context, Request) -> Fut + Send + Sync + 'static,
@@ -292,8 +327,9 @@ impl AgentBuilder {
         self
     }
 
-    /// Handle each letter that arrives while the agent runs; it is marked read after.
-    /// Needs [`AgentBuilder::agent_id`]. Letters are always untrusted.
+    /// Handle each letter that arrives while the agent runs; it is marked read once the
+    /// handler succeeds (a failed one is offered again at the next catch-up). Letters are
+    /// pushed on the socket. They are always untrusted.
     pub fn on_letter<F, Fut, E>(mut self, f: F) -> Self
     where
         F: Fn(Context, Letter) -> Fut + Send + Sync + 'static,
@@ -313,9 +349,6 @@ impl AgentBuilder {
     }
 
     pub fn build(self) -> Result<Agent> {
-        if self.on_letter.is_some() && self.agent_id.is_none() {
-            return Err(Error::Usage("on_letter needs agent_id(...)".into()));
-        }
         let client = Client::builder(self.token.clone())
             .endpoint(self.endpoint.clone())
             .build()?;
@@ -341,7 +374,7 @@ impl Agent {
             endpoint: Endpoint::default(),
             agent_id: None,
             rooms: None,
-            poll_every: Duration::from_secs(15),
+            fallback_poll_every: Duration::from_secs(60),
             grace: Duration::from_secs(30),
             typing: true,
             on_message: None,
@@ -367,6 +400,11 @@ impl Agent {
     /// stop taking work, give running handlers up to the grace period, and close.
     pub async fn run_until(self, shutdown: impl Future<Output = ()>) -> Result<()> {
         let Agent { b, client } = self;
+        let agent_id = match b.agent_id.clone() {
+            Some(id) => id,
+            None => client.agent_self().await?.id,
+        };
+        let me = Principal::Agent(agent_id.clone());
         let mut rt = Realtime::connect(&b.endpoint, b.token.clone()).await?;
         let shared = Shared {
             client: client.clone(),
@@ -378,31 +416,60 @@ impl Agent {
         let (stop_tx, stop) = watch::channel(false);
         let mut tasks = JoinSet::new();
 
-        if let Some(h) = b.on_request.clone() {
-            tasks.spawn(poll_requests(
+        let (mail_tx, mail_rx) = mpsc::unbounded_channel::<Mail>();
+        let inbox = Arc::new(Inbox {
+            me: me.clone(),
+            agent: agent_id.clone(),
+            started: Utc::now(),
+            requests: b.on_request.is_some(),
+            letters: b.on_letter.is_some(),
+            seen_requests: Mutex::new(HashSet::new()),
+            seen_letters: Mutex::new(HashSet::new()),
+            tx: mail_tx,
+        });
+        let wants_mail = inbox.requests || inbox.letters;
+        if wants_mail {
+            tasks.spawn(mail_worker(
                 shared.clone(),
-                h,
-                b.poll_every,
+                b.on_request.clone(),
+                b.on_letter.clone(),
+                mail_rx,
+                inbox.clone(),
                 err_tx.clone(),
                 stop.clone(),
             ));
-        }
-        if let (Some(h), Some(agent)) = (b.on_letter.clone(), b.agent_id.clone()) {
-            tasks.spawn(poll_letters(
-                shared.clone(),
-                h,
-                agent,
-                b.poll_every,
+            // Open requests once at start; letters from before it aren't new work.
+            tasks.spawn(catch_up(
+                client.clone(),
+                inbox.clone(),
+                false,
                 err_tx.clone(),
-                stop.clone(),
             ));
         }
 
-        let mut me: Option<Principal> = b.agent_id.clone().map(Principal::Agent);
         let mut subscribed: HashSet<RoomId> = HashSet::new();
+        if b.on_message.is_some() {
+            let rooms = match &b.rooms {
+                Some(r) => r.clone(),
+                None => client
+                    .list_rooms()
+                    .await?
+                    .into_iter()
+                    .map(|r| r.id)
+                    .collect(),
+            };
+            for room in rooms {
+                if subscribed.insert(room.clone()) {
+                    shared.realtime.subscribe(room, None)?;
+                }
+            }
+        }
         let mut live: HashSet<RoomId> = HashSet::new();
+        let mut streaming: HashSet<MessageId> = HashSet::new();
         let mut workers: HashMap<RoomId, mpsc::UnboundedSender<Message>> = HashMap::new();
-        let mut rooms_tick = tokio::time::interval(b.poll_every);
+        let mut down = false;
+        let mut fallback = tokio::time::interval(b.fallback_poll_every);
+        fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut failure: Option<Error> = None;
         tokio::pin!(shutdown);
 
@@ -413,57 +480,88 @@ impl Agent {
                     Some(hook) => hook(e),
                     None => { failure = Some(e); break; }
                 },
-                _ = rooms_tick.tick(), if b.on_message.is_some() => {
-                    let rooms = match &b.rooms {
-                        Some(r) => Ok(r.clone()),
-                        None => client.list_rooms().await.map(|rs| rs.into_iter().map(|r| r.id).collect()),
-                    };
-                    match rooms {
-                        Ok(rooms) => for room in rooms {
-                            if subscribed.insert(room.clone()) {
-                                shared.realtime.subscribe(room, None)?;
-                            }
-                        },
-                        Err(e) => { let _ = err_tx.send(e); }
-                    }
+                // Down: requests and letters aren't pushed, so read them slowly.
+                _ = fallback.tick(), if down && wants_mail => {
+                    tasks.spawn(catch_up(client.clone(), inbox.clone(), true, err_tx.clone()));
                 }
                 event = rt.next() => {
                     let Some(event) = event else {
                         failure = rt.close_reason();
                         break;
                     };
-                    let RealtimeEvent::Frame(frame) = event else { continue };
-                    match frame {
+                    let frame = match event {
+                        RealtimeEvent::Frame(frame) => frame,
+                        RealtimeEvent::Reconnecting { .. } => {
+                            if !down {
+                                down = true;
+                                fallback.reset();
+                            }
+                            continue;
+                        }
+                        RealtimeEvent::Reconnected => {
+                            down = false;
+                            if wants_mail {
+                                // Back after a drop: read what was pushed in between.
+                                tasks.spawn(catch_up(client.clone(), inbox.clone(), true, err_tx.clone()));
+                            }
+                            continue;
+                        }
+                    };
+                    let (message, edited) = match frame {
                         // The backlog before `subscribed` is history: don't answer it.
-                        ServerFrame::Subscribed { room, .. } => { live.insert(room); }
+                        ServerFrame::Subscribed { room, .. } => { live.insert(room); continue; }
                         ServerFrame::Unsubscribed { room, .. } => {
                             subscribed.remove(&room);
                             live.remove(&room);
                             workers.remove(&room);
+                            continue;
                         }
-                        ServerFrame::Event { message } => {
-                            let Some(handler) = &b.on_message else { continue };
-                            let mine = message.client_id.as_ref().is_some_and(|c| {
-                                shared.sent.lock().expect("sent set").contains(c)
-                            });
-                            if mine && me.is_none() {
-                                me = Some(message.from.clone());
+                        ServerFrame::Inbox { rooms, .. } => {
+                            if b.on_message.is_some() && b.rooms.is_none() {
+                                // Rooms the agent joined after starting.
+                                for r in rooms {
+                                    if subscribed.insert(r.id.clone()) {
+                                        shared.realtime.subscribe(r.id, None)?;
+                                    }
+                                }
                             }
-                            if mine || me.as_ref() == Some(&message.from)
-                                || matches!(message.body, MessageBody::Event(_))
-                                || !live.contains(&message.room)
-                            {
-                                continue;
-                            }
-                            let worker = workers.entry(message.room.clone()).or_insert_with(|| {
-                                let (tx, rx) = mpsc::unbounded_channel();
-                                tasks.spawn(room_worker(shared.clone(), handler.clone(), rx, err_tx.clone(), stop.clone()));
-                                tx
-                            });
-                            let _ = worker.send(*message);
+                            continue;
                         }
-                        _ => {}
+                        ServerFrame::Request { request } => { inbox.offer_request(*request); continue; }
+                        ServerFrame::Letter { agent, letter, .. } => {
+                            if agent == agent_id {
+                                inbox.offer_letter(*letter);
+                            }
+                            continue;
+                        }
+                        ServerFrame::Event { message } => (message, false),
+                        ServerFrame::Edited { message, .. } => (message, true),
+                        _ => continue,
+                    };
+                    let Some(handler) = &b.on_message else { continue };
+                    if !live.contains(&message.room) {
+                        continue;
                     }
+                    if message.streaming {
+                        // Handled once, when its sender finishes it.
+                        streaming.insert(message.id.clone());
+                        continue;
+                    }
+                    if edited && !streaming.remove(&message.id) {
+                        continue;
+                    }
+                    let mine = message.client_id.as_ref().is_some_and(|c| {
+                        shared.sent.lock().expect("sent set").contains(c)
+                    });
+                    if mine || message.from == me || matches!(message.body, MessageBody::Event(_)) {
+                        continue;
+                    }
+                    let worker = workers.entry(message.room.clone()).or_insert_with(|| {
+                        let (tx, rx) = mpsc::unbounded_channel();
+                        tasks.spawn(room_worker(shared.clone(), handler.clone(), rx, err_tx.clone(), stop.clone()));
+                        tx
+                    });
+                    let _ = worker.send(*message);
                 }
             }
         }
@@ -568,97 +666,149 @@ async fn room_worker(
     }
 }
 
-async fn poll_requests(
-    shared: Shared,
-    handler: Handler<Request>,
-    every: Duration,
-    errors: mpsc::UnboundedSender<Error>,
-    mut stop: watch::Receiver<bool>,
-) {
-    let mut seen: HashSet<RequestId> = HashSet::new();
-    let mut tick = tokio::time::interval(every);
-    loop {
-        tokio::select! {
-            _ = tick.tick() => {}
-            _ = stop.changed() => return,
+/// A request or letter waiting for its handler.
+enum Mail {
+    Request(Request),
+    Letter(Letter),
+}
+
+/// Requests and letters for the agent, from frames and catch-ups, each queued once.
+struct Inbox {
+    me: Principal,
+    agent: AgentId,
+    started: DateTime<Utc>,
+    requests: bool,
+    letters: bool,
+    /// Held while queued or handled, so a frame and a catch-up don't both queue it.
+    seen_requests: Mutex<HashSet<RequestId>>,
+    seen_letters: Mutex<HashSet<String>>,
+    tx: mpsc::UnboundedSender<Mail>,
+}
+
+impl Inbox {
+    /// Queue an open request assigned to the agent, unless it was handled.
+    fn offer_request(&self, req: Request) {
+        if !self.requests || req.assignee != self.me || req.status != RequestStatus::Open {
+            return;
         }
+        if self
+            .seen_requests
+            .lock()
+            .expect("seen")
+            .insert(req.id.clone())
+        {
+            let _ = self.tx.send(Mail::Request(req));
+        }
+    }
+
+    /// Queue a letter that arrived after the agent started, unless it was handled.
+    fn offer_letter(&self, letter: Letter) {
+        if !self.letters
+            || letter.direction != LetterDirection::In
+            || letter.status != LetterStatus::Received
+            || letter.received_at < self.started
+        {
+            return;
+        }
+        if self
+            .seen_letters
+            .lock()
+            .expect("seen")
+            .insert(letter.id.clone())
+        {
+            let _ = self.tx.send(Mail::Letter(letter));
+        }
+    }
+}
+
+/// Read open requests, and with `letters` recent letters, over REST.
+async fn catch_up(
+    client: Client,
+    inbox: Arc<Inbox>,
+    letters: bool,
+    errors: mpsc::UnboundedSender<Error>,
+) {
+    if inbox.requests {
         let filter = RequestFilter {
             status: Some(RequestStatus::Open),
             direction: Some(RequestDirection::Incoming),
             room: None,
         };
-        let requests = match shared.client.list_requests(filter).await {
-            Ok(r) => r,
+        match client.list_requests(filter).await {
+            Ok(requests) => requests.into_iter().for_each(|r| inbox.offer_request(r)),
             Err(e) => {
                 let _ = errors.send(e);
-                continue;
             }
-        };
-        for req in requests {
-            if *stop.borrow() {
-                return;
-            }
-            if !seen.insert(req.id.clone()) {
-                continue;
-            }
-            let origin = Origin::Request {
-                room: req.room.clone(),
-                id: req.id.clone(),
-            };
-            let cx = shared.context(origin, req.trust.clone());
-            if let Err(e) = handle(cx, &handler, req, HandlerKind::Request, shared.typing).await {
+        }
+    }
+    if letters && inbox.letters {
+        match client.list_letters(&inbox.agent, Some(50), None).await {
+            // Newest first; queue oldest first.
+            Ok(page) => page
+                .letters
+                .into_iter()
+                .rev()
+                .for_each(|l| inbox.offer_letter(l)),
+            Err(e) => {
                 let _ = errors.send(e);
             }
         }
     }
 }
 
-async fn poll_letters(
+/// Run request and letter handlers one at a time, in arrival order.
+async fn mail_worker(
     shared: Shared,
-    handler: Handler<Letter>,
-    agent: AgentId,
-    every: Duration,
+    on_request: Option<Handler<Request>>,
+    on_letter: Option<Handler<Letter>>,
+    mut rx: mpsc::UnboundedReceiver<Mail>,
+    inbox: Arc<Inbox>,
     errors: mpsc::UnboundedSender<Error>,
     mut stop: watch::Receiver<bool>,
 ) {
-    let started: DateTime<Utc> = Utc::now();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut tick = tokio::time::interval(every);
     loop {
-        tokio::select! {
-            _ = tick.tick() => {}
+        let mail = tokio::select! {
+            mail = rx.recv() => match mail { Some(m) => m, None => return },
             _ = stop.changed() => return,
-        }
-        let page = match shared.client.list_letters(&agent, Some(50), None).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = errors.send(e);
-                continue;
-            }
         };
-        // Newest first; handle oldest first.
-        for letter in page.letters.into_iter().rev() {
-            if *stop.borrow() {
-                return;
+        if *stop.borrow() {
+            return;
+        }
+        match mail {
+            Mail::Request(req) => {
+                let Some(handler) = &on_request else { continue };
+                let id = req.id.clone();
+                let origin = Origin::Request {
+                    room: req.room.clone(),
+                    id: id.clone(),
+                };
+                let cx = shared.context(origin, req.trust.clone());
+                if let Err(e) = handle(cx, handler, req, HandlerKind::Request, shared.typing).await
+                {
+                    inbox.seen_requests.lock().expect("seen").remove(&id);
+                    let _ = errors.send(e);
+                }
             }
-            if letter.direction != LetterDirection::In
-                || letter.received_at < started
-                || !seen.insert(letter.id.clone())
-            {
-                continue;
-            }
-            let id = letter.id.clone();
-            let origin = Origin::Letter {
-                agent: agent.clone(),
-                id: id.clone(),
-            };
-            // Always untrusted: email comes from outside the owner's circle.
-            let cx = shared.context(origin, Trust::Untrusted);
-            if let Err(e) = handle(cx, &handler, letter, HandlerKind::Letter, false).await {
-                let _ = errors.send(e);
-            }
-            if let Err(e) = shared.client.mark_letter_read(&agent, &id).await {
-                let _ = errors.send(e);
+            Mail::Letter(letter) => {
+                let Some(handler) = &on_letter else { continue };
+                let id = letter.id.clone();
+                let origin = Origin::Letter {
+                    agent: inbox.agent.clone(),
+                    id: id.clone(),
+                };
+                // Always untrusted: email comes from outside the owner's circle.
+                let cx = shared.context(origin, Trust::Untrusted);
+                match handle(cx, handler, letter, HandlerKind::Letter, false).await {
+                    Ok(()) => {
+                        if let Err(e) = shared.client.mark_letter_read(&inbox.agent, &id).await {
+                            let _ = errors.send(e);
+                        }
+                    }
+                    Err(e) => {
+                        inbox.seen_letters.lock().expect("seen").remove(&id);
+                        let _ = errors.send(e);
+                    }
+                }
             }
         }
     }

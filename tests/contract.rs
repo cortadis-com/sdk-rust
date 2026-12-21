@@ -7,7 +7,7 @@
 //! schema, with no field the schema doesn't name. String enums must know every value
 //! the contract lists.
 
-use cortadis::realtime::{ClientFrame, SendFrame, ServerFrame};
+use cortadis::realtime::{ClientFrame, SendFrame, ServerFrame, UpdateFrame};
 use cortadis::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -452,6 +452,177 @@ const OPS: &[Op] = &[
         body: Some("UpdateFact"),
         response: Some("FactView"),
     },
+    // Streaming.
+    Op {
+        method: "post",
+        path: "/v1/rooms/{id}/messages",
+        query: &["streaming"],
+        headers: &["Idempotency-Key"],
+        body: Some("MessageDraft"),
+        response: Some("Accepted"),
+    },
+    Op {
+        method: "patch",
+        path: "/v1/messages/{id}",
+        query: &[],
+        headers: &[],
+        body: Some("UpdateMessage"),
+        response: Some("MessageUpdated"),
+    },
+    // The agent and its tokens.
+    Op {
+        method: "get",
+        path: "/v1/agents/me",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AgentSelf"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/agents/{id}/tokens",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("TokenList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/agents/{id}/tokens",
+        query: &[],
+        headers: &[],
+        body: Some("IssueToken"),
+        response: Some("IssuedToken"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/agents/{id}/tokens/{token_id}/rotate",
+        query: &[],
+        headers: &[],
+        body: Some("RotateToken"),
+        response: Some("RotatedToken"),
+    },
+    Op {
+        method: "delete",
+        path: "/v1/agents/{id}/tokens/{token_id}",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: None,
+    },
+    // The owner client.
+    Op {
+        method: "get",
+        path: "/v1/agents",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AgentList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/agents",
+        query: &[],
+        headers: &[],
+        body: Some("CreateAgent"),
+        response: Some("AgentView"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/agents/{id}",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AgentView"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/agents/{id}/apps",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AgentAppList"),
+    },
+    Op {
+        method: "delete",
+        path: "/v1/agents/{id}/apps/{app_id}",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: None,
+    },
+    Op {
+        method: "get",
+        path: "/v1/keys",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("KeyList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/keys",
+        query: &[],
+        headers: &[],
+        body: Some("CreateKey"),
+        response: Some("CreatedKey"),
+    },
+    Op {
+        method: "delete",
+        path: "/v1/keys/{id}",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: None,
+    },
+    Op {
+        method: "get",
+        path: "/v1/apps",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AppList"),
+    },
+    Op {
+        method: "post",
+        path: "/v1/apps",
+        query: &[],
+        headers: &[],
+        body: Some("CreateApp"),
+        response: Some("AppCreated"),
+    },
+    Op {
+        method: "get",
+        path: "/v1/apps/{id}",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AppView"),
+    },
+    Op {
+        method: "patch",
+        path: "/v1/apps/{id}",
+        query: &[],
+        headers: &[],
+        body: Some("UpdateApp"),
+        response: Some("AppView"),
+    },
+    Op {
+        method: "delete",
+        path: "/v1/apps/{id}",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: None,
+    },
+    Op {
+        method: "post",
+        path: "/v1/apps/{id}/secret",
+        query: &[],
+        headers: &[],
+        body: None,
+        response: Some("AppCreated"),
+    },
 ];
 
 fn schema_name(v: &Value) -> Option<&str> {
@@ -537,6 +708,26 @@ struct RequestList {
 struct MemoryList {
     memories: Vec<Memory>,
 }
+#[derive(Serialize, Deserialize)]
+struct TokenList {
+    tokens: Vec<AgentToken>,
+}
+#[derive(Serialize, Deserialize)]
+struct AgentList {
+    agents: Vec<AgentInfo>,
+}
+#[derive(Serialize, Deserialize)]
+struct AgentAppList {
+    apps: Vec<AgentApp>,
+}
+#[derive(Serialize, Deserialize)]
+struct KeyList {
+    keys: Vec<ApiKey>,
+}
+#[derive(Serialize, Deserialize)]
+struct AppList {
+    apps: Vec<App>,
+}
 
 #[test]
 fn responses_decode_and_round_trip() {
@@ -550,6 +741,27 @@ fn responses_decode_and_round_trip() {
     round_trip::<Fact>(&doc, "FactView");
     round_trip::<Accepted>(&doc, "Accepted");
     round_trip::<ErrorBody>(&doc, "Error");
+    round_trip::<MessageUpdated>(&doc, "MessageUpdated");
+    round_trip::<AgentSelf>(&doc, "AgentSelf");
+    round_trip::<TokenList>(&doc, "TokenList");
+    round_trip::<IssuedToken>(&doc, "IssuedToken");
+    round_trip::<RotatedToken>(&doc, "RotatedToken");
+    round_trip::<AgentList>(&doc, "AgentList");
+    round_trip::<AgentInfo>(&doc, "AgentView");
+    round_trip::<AgentAppList>(&doc, "AgentAppList");
+    round_trip::<KeyList>(&doc, "KeyList");
+    round_trip::<CreatedKey>(&doc, "CreatedKey");
+    round_trip::<AppList>(&doc, "AppList");
+    round_trip::<App>(&doc, "AppView");
+    round_trip::<AppCreated>(&doc, "AppCreated");
+
+    // Both owner kinds.
+    let mut doc = Doc::openapi();
+    for tag in doc.tags("Owner") {
+        doc.choose.insert("Owner".into(), tag.clone());
+        let key: ApiKey = round_trip(&doc, "ApiKeyView");
+        assert!(!matches!(key.owner, Owner::Unknown(_)), "{tag}");
+    }
 }
 
 /// Every message type, and every block kind, decodes to a known `MessageBody`.
@@ -666,6 +878,68 @@ fn request_bodies_match_the_contract() {
     draft.client_id = Some("c1".into());
     doc.check("MessageDraft", &draft);
     let _ = room;
+
+    for patch in [
+        UpdateMessage {
+            text: None,
+            append: Some(" more".into()),
+            done: false,
+        },
+        UpdateMessage {
+            text: Some("all".into()),
+            append: None,
+            done: true,
+        },
+        UpdateMessage::default(),
+    ] {
+        doc.check("UpdateMessage", &patch);
+    }
+    doc.check("IssueToken", &IssueToken::default());
+    doc.check(
+        "IssueToken",
+        &IssueToken {
+            label: Some("prod".into()),
+            scopes: Some(vec!["send".into()]),
+            expires_in_days: Some(30),
+        },
+    );
+    doc.check("RotateToken", &RotateToken::default());
+    doc.check(
+        "RotateToken",
+        &RotateToken {
+            grace_seconds: Some(3600),
+            expires_in_days: Some(90),
+        },
+    );
+    doc.check("CreateAgent", &CreateAgent::new("triage"));
+    doc.check(
+        "CreateKey",
+        &CreateKey {
+            name: "ci".into(),
+            scopes: vec![KeyScope::AgentsRead, KeyScope::TokensMint],
+            expires_in_days: Some(30),
+            org_id: Some(OrgId::new()),
+        },
+    );
+    doc.check(
+        "CreateApp",
+        &CreateApp {
+            name: "CI".into(),
+            redirect_uris: vec!["https://ci.test/cb".into()],
+            allowed_scopes: vec!["send".into(), format!("room:{}", RoomId::new())],
+            confidential: true,
+            org_id: None,
+        },
+    );
+    doc.check("UpdateApp", &UpdateApp::default());
+    doc.check(
+        "UpdateApp",
+        &UpdateApp {
+            name: Some("CI 2".into()),
+            redirect_uris: Some(vec![]),
+            allowed_scopes: Some(vec!["read".into()]),
+        },
+    );
 }
 
 fn text(t: &str) -> MessageDraft {
@@ -708,8 +982,28 @@ fn client_frames_match_the_contract() {
         ClientFrame::Unsubscribe { room: room.clone() },
         ClientFrame::Send(Box::new(SendFrame {
             room: room.clone(),
-            draft,
+            draft: draft.clone(),
+            streaming: false,
         })),
+        ClientFrame::Send(Box::new(SendFrame {
+            room: room.clone(),
+            draft,
+            streaming: true,
+        })),
+        ClientFrame::Update(UpdateFrame {
+            id: MessageId::new(),
+            client_id: Some("c2".into()),
+            text: None,
+            append: Some(" more".into()),
+            done: false,
+        }),
+        ClientFrame::Update(UpdateFrame {
+            id: MessageId::new(),
+            client_id: None,
+            text: Some("all".into()),
+            append: None,
+            done: true,
+        }),
         ClientFrame::Typing {
             room: room.clone(),
             text: Some("Reading".into()),
@@ -770,6 +1064,12 @@ fn string_enums_know_every_contract_value() {
     knows_all!(api, api.schema("FactKind"), FactKind);
     knows_all!(api, api.schema("FactStatus"), FactStatus);
     knows_all!(api, api.schema("ApprovalDecision"), ApprovalDecision);
+    knows_all!(api, api.schema("KeyScope"), KeyScope);
+    knows_all!(
+        api,
+        api.schema("AgentView")["properties"]["mode"],
+        AgentMode
+    );
     knows_all!(
         socket,
         socket.schema("UnsubscribeReason"),
@@ -798,7 +1098,10 @@ fn unknown_values_decode_to_unknown() {
     env["type"] = json!("block");
     env["body"] = json!({ "block": "hologram", "beams": 3 });
     let m: Message = serde_json::from_value(env.clone()).unwrap();
-    assert!(matches!(&m.body, MessageBody::Unknown(v) if v["body"]["block"] == "hologram"));
+    // A block kind from a newer server is core's `Block::Unknown`, kept as sent.
+    assert!(
+        matches!(&m.body, MessageBody::Block(Block::Unknown(b)) if b.kind() == "hologram" && b.raw()["beams"] == 3)
+    );
     // Unknown content is kept as sent.
     assert_eq!(serde_json::to_value(&m).unwrap()["body"], env["body"]);
 
