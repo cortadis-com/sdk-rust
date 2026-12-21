@@ -13,11 +13,11 @@
 use crate::Endpoint;
 use crate::client::new_client_id;
 use crate::error::{Error, Result};
+use crate::model::{AgentId, MessageDraft, MessageId, Principal, RoomId};
 use crate::types::{
     ErrorCode, Letter, Message, MessageState, MessageUpdated, Request, Trust, UnsubscribeReason,
     UpdateMessage,
 };
-use cortadis_core::{AgentId, MessageDraft, MessageId, Principal, RoomId};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;

@@ -11,8 +11,8 @@
 //! - [`Agent`]: a runtime with `on_message`, `on_request` and `on_letter` handlers. It
 //!   shows typing while a handler runs, acks what it handled and shuts down cleanly.
 //!
-//! IDs, message content and blocks are the `cortadis-core` wire types, re-exported
-//! here, so a room ID can't be passed where an agent ID is expected.
+//! IDs, message content and blocks are hand-written serde types checked against the
+//! pinned contract in `schemas/`, so a room ID can't be passed where an agent ID is expected.
 //!
 //! # Trust
 //!
@@ -24,6 +24,7 @@
 mod agent;
 mod client;
 mod error;
+mod model;
 mod owner;
 pub mod realtime;
 mod stream;
@@ -36,12 +37,13 @@ pub use owner::OwnerClient;
 pub use stream::ReplyStream;
 pub use types::*;
 
-/// The `cortadis-core` types the SDK speaks: IDs, drafts, content, blocks and actions.
-pub use cortadis_core::content;
-pub use cortadis_core::{
+/// The types the SDK speaks: IDs, drafts, content, blocks and actions.
+pub use model::content;
+pub use model::{
     Action, AgentId, ApiKeyId, AppId, ArtifactId, Block, Content, FactId, FileId, MessageDraft,
     MessageId, OrgId, PersonId, Principal, RequestId, RoomId, TokenId, UnknownBlock,
 };
+pub use model::{BLOCK_KINDS, BlockState, FORMAT_VERSION, FormatError, IdError, MessageType};
 
 /// Where the API and the socket live.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

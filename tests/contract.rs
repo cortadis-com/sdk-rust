@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 fn load(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../schemas")
+        .join("schemas")
         .join(name);
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
@@ -1065,6 +1065,8 @@ fn string_enums_know_every_contract_value() {
     knows_all!(api, api.schema("FactStatus"), FactStatus);
     knows_all!(api, api.schema("ApprovalDecision"), ApprovalDecision);
     knows_all!(api, api.schema("KeyScope"), KeyScope);
+    knows_all!(api, api.schema("QuarantineStatus"), QuarantineStatus);
+    knows_all!(api, api.schema("Intent"), Intent);
     knows_all!(
         api,
         api.schema("AgentView")["properties"]["mode"],

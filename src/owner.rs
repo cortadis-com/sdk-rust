@@ -2,8 +2,8 @@
 
 use crate::client::{Client, NO_BODY};
 use crate::error::Result;
+use crate::model::{AgentId, ApiKeyId, AppId};
 use crate::types::*;
-use cortadis_core::{AgentId, ApiKeyId, AppId};
 use reqwest::Method;
 use std::ops::Deref;
 

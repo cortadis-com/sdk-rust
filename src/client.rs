@@ -2,9 +2,9 @@
 
 use crate::Endpoint;
 use crate::error::{Error, Result};
+use crate::model::{Action, AgentId, FactId, MessageDraft, MessageId, RequestId, RoomId, TokenId};
 use crate::stream::{ReplyStream, Transport};
 use crate::types::*;
-use cortadis_core::{Action, AgentId, FactId, MessageDraft, MessageId, RequestId, RoomId, TokenId};
 use futures_util::stream::{self, Stream, TryStreamExt};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Method, StatusCode, Url};
@@ -647,8 +647,8 @@ pub(crate) fn new_client_id() -> String {
 /// A text draft with no `client_id` yet.
 pub(crate) fn text_draft(text: String) -> MessageDraft {
     MessageDraft {
-        v: cortadis_core::FORMAT_VERSION,
-        content: cortadis_core::Content::Text(cortadis_core::content::Text { text }),
+        v: crate::model::FORMAT_VERSION,
+        content: crate::model::Content::Text(crate::model::content::Text { text }),
         summary: None,
         thread_id: None,
         correlation_id: None,

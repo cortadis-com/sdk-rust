@@ -34,7 +34,7 @@ The agent learns its own ID from its token (`GET /v1/agents/me`). Run the exampl
 (it also answers requests and letters) against staging:
 
 ```sh
-CORTADIS_ENV=staging CORTADIS_TOKEN=cta_... cargo run -p cortadis --example echo
+CORTADIS_ENV=staging CORTADIS_TOKEN=cta_... cargo run --example echo
 ```
 
 ## Trust
@@ -151,8 +151,10 @@ while let Some(event) = rt.next().await {
 ## Types
 
 IDs (`RoomId`, `AgentId`, `MessageId`, ...), message drafts, content, blocks and
-actions are the `cortadis-core` wire types, re-exported. Response bodies core doesn't
-have are hand-written in `src/types.rs`.
+actions are hand-written serde types in `src/model/` (they started as a copy of the
+server's `cortadis-core` types; the SDK no longer depends on it). Response bodies are
+hand-written in `src/types.rs`. `tests/contract.rs` checks both against the pinned
+`schemas/`.
 
 Forward compatibility: enums the server may extend are `#[non_exhaustive]` with an
 `Unknown` case. String enums keep the value (`Unknown(String)`); tagged unions keep the
@@ -180,12 +182,22 @@ server (`tests/common`).
 ## Development
 
 ```sh
-cargo fmt -p cortadis --check
-cargo clippy -p cortadis --no-deps --all-targets -- -D warnings
-cargo test -p cortadis
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
 ```
 
-The crate is a member of the repo's Cargo workspace: it shares `Cargo.lock` (so its
-reqwest, tokio and tokio-tungstenite versions are the server's and the CLI's) and needs
-no dependency the workspace doesn't already build. The server build (`-p cortadis-api`
-and friends) never compiles it.
+## Schemas
+
+The contract comes from [`cortadis-com/schemas`](https://github.com/cortadis-com/schemas),
+pinned by tag. `SCHEMAS_VERSION` holds the tag and `schemas/` a committed copy of its
+files; generation reads only from there.
+
+```sh
+scripts/sync-schemas v0.2.0   # pin a new tag (no argument: re-download the pinned one)
+```
+
+then regenerate and commit. CI fails when the committed copy or the generated code is
+stale. A new schemas release opens a bump PR automatically (`.github/workflows/schemas-bump.yml`,
+triggered by `repository_dispatch` type `schemas-released` from the server repo, or run it
+by hand with a tag).

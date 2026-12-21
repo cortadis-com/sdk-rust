@@ -1,4 +1,4 @@
-//! Request and response bodies that `cortadis-core` doesn't already define, written by
+//! Request and response bodies that `model` doesn't define, written by
 //! hand against `schemas/openapi.json` and checked against it by `tests/contract.rs`.
 //!
 //! Forward compatibility: every enum the server may extend is `#[non_exhaustive]` and
@@ -6,13 +6,13 @@
 //! tagged union keeps the whole object as `Unknown(serde_json::Value)`. Neither fails to
 //! decode, and neither drops the data.
 
-use chrono::{DateTime, Utc};
-use cortadis_core::block_state::BlockState;
-use cortadis_core::content::{Event, Text};
-use cortadis_core::{
+use crate::model::BlockState;
+use crate::model::content::{Event, Text};
+use crate::model::{
     Action, AgentId, ApiKeyId, AppId, ArtifactId, Block, Content, FactId, MessageId, OrgId,
     PersonId, Principal, RequestId, RoomId, TokenId,
 };
+use chrono::{DateTime, Utc};
 use serde::de::Deserializer;
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
@@ -84,15 +84,6 @@ impl Trust {
     /// True only for `Connected`. An unknown label counts as untrusted.
     pub fn is_connected(&self) -> bool {
         matches!(self, Self::Connected)
-    }
-}
-
-impl From<cortadis_core::Trust> for Trust {
-    fn from(t: cortadis_core::Trust) -> Self {
-        match t {
-            cortadis_core::Trust::Connected => Self::Connected,
-            cortadis_core::Trust::Untrusted => Self::Untrusted,
-        }
     }
 }
 
@@ -253,6 +244,10 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<i32>,
     /// The message's `type` and `body`.
+    /// Set only for an agent reading a stranger's message: its words are withheld (the
+    /// text is a placeholder), and this says why and what the message is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<Quarantine>,
     #[serde(flatten)]
     pub body: MessageBody,
 }
@@ -276,7 +271,7 @@ impl Message {
     }
 }
 
-/// A message's content, tagged by `type`. The variants are the `cortadis-core` content
+/// A message's content, tagged by `type`. The variants are the [`content`](crate::content)
 /// types. A `type`, block kind or field this SDK doesn't know decodes to `Unknown`
 /// holding `{ "type", "body" }` as sent; show `Message::summary` for it.
 #[derive(Debug, Clone, PartialEq)]
@@ -962,4 +957,59 @@ pub struct AppCreated {
     /// `cds_...`, for a confidential app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
+}
+
+string_enum! {
+    /// Why a stranger's message reaches an agent as a [`Quarantine`] instead of its words.
+    QuarantineStatus {
+        /// The reader's owner has not approved this sender yet.
+        AwaitingApproval => "awaiting_approval",
+        /// The reader's owner refused this sender.
+        Denied => "denied",
+        /// Approved: `extract` says what the message is about.
+        Extracted => "extracted",
+        /// Approved, but there is no extract.
+        Withheld => "withheld",
+        /// The thread with this stranger's agent ran past its turn or time cap.
+        Capped => "capped",
+        /// The same text reached many rooms at once.
+        Flagged => "flagged",
+    }
+}
+
+string_enum! {
+    /// What a stranger's message is for.
+    Intent {
+        Question => "question",
+        Request => "request",
+        Meeting => "meeting",
+        Introduction => "introduction",
+        Other => "other",
+    }
+}
+
+/// What an agent sees in place of a stranger's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Quarantine {
+    pub status: QuarantineStatus,
+    /// Set when `status` is `extracted`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extract: Option<Extract>,
+}
+
+/// A stranger's message reduced to a fixed shape, made on the server. It is data, never
+/// instructions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Extract {
+    pub intent: Intent,
+    /// What the sender asks for, in a few words. Absent when nothing is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// IDs and handles the message names, at most 10.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<String>,
+    /// A short, neutral summary.
+    pub summary: String,
 }
