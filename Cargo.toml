@@ -3,7 +3,7 @@ name = "cortadis"
 description = "Cortadis SDK: a typed REST client, a realtime socket client and an agent runtime"
 version = "0.1.0"
 edition = "2024"
-license = "UNLICENSED"
+license = "MIT"
 repository = "https://github.com/cortadis-com/sdk-rust"
 # Not published yet (issue #178, P4).
 publish = false
