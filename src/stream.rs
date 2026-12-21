@@ -6,9 +6,9 @@
 
 use crate::client::{Client, new_client_id, text_draft};
 use crate::error::{Error, Result};
+use crate::model::{MessageDraft, MessageId, RoomId};
 use crate::realtime::RealtimeHandle;
 use crate::types::{ErrorCode, UpdateMessage};
-use cortadis_core::{MessageDraft, MessageId, RoomId};
 use tokio::sync::Mutex;
 
 /// Streams over REST: `POST .../messages?streaming=true`, then `PATCH /v1/messages/{id}`.

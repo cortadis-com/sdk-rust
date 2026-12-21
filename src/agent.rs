@@ -28,6 +28,7 @@
 use crate::Endpoint;
 use crate::client::{Client, RequestFilter, text_draft};
 use crate::error::{BoxError, Error, Result};
+use crate::model::{AgentId, MessageDraft, MessageId, Principal, RequestId, RoomId};
 use crate::realtime::{Realtime, RealtimeEvent, RealtimeHandle, ServerFrame};
 use crate::stream::{ReplyStream, Transport};
 use crate::types::{
@@ -35,7 +36,6 @@ use crate::types::{
     RequestStatus, SendLetter, Trust, UpdateRequest,
 };
 use chrono::{DateTime, Utc};
-use cortadis_core::{AgentId, MessageDraft, MessageId, Principal, RequestId, RoomId};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
