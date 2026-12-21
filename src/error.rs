@@ -47,6 +47,10 @@ pub enum Error {
         #[source]
         source: BoxError,
     },
+    /// The socket is down (it reconnects by itself), or dropped before the server
+    /// answered. A send with the same `client_id` is safe to repeat; an `append` is not.
+    #[error("the socket is not connected")]
+    NotConnected,
     /// The client or agent was used wrongly (a missing setting, a closed connection).
     #[error("{0}")]
     Usage(String),

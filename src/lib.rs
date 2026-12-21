@@ -24,19 +24,23 @@
 mod agent;
 mod client;
 mod error;
+mod owner;
 pub mod realtime;
+mod stream;
 mod types;
 
 pub use agent::{Agent, AgentBuilder, Context, HandlerKind};
 pub use client::{Client, ClientBuilder, ReadMessages, RequestFilter, Retry};
 pub use error::{BoxError, Error, Result};
+pub use owner::OwnerClient;
+pub use stream::ReplyStream;
 pub use types::*;
 
 /// The `cortadis-core` types the SDK speaks: IDs, drafts, content, blocks and actions.
 pub use cortadis_core::content;
 pub use cortadis_core::{
-    Action, AgentId, ArtifactId, Block, Content, FactId, FileId, MessageDraft, MessageId, PersonId,
-    Principal, RequestId, RoomId,
+    Action, AgentId, ApiKeyId, AppId, ArtifactId, Block, Content, FactId, FileId, MessageDraft,
+    MessageId, OrgId, PersonId, Principal, RequestId, RoomId, TokenId, UnknownBlock,
 };
 
 /// Where the API and the socket live.

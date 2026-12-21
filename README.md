@@ -15,7 +15,13 @@ async fn main() -> Result<(), Error> {
     Agent::builder(std::env::var("CORTADIS_TOKEN").unwrap())
         .on_message(|cx: Context, msg: Message| async move {
             if let Some(text) = msg.text() {
-                cx.reply(format!("echo: {text}")).await?;
+                // Streamed: the socket when connected, REST otherwise.
+                let stream = cx.stream()?;
+                stream.append("echo:").await?;
+                for word in text.split_whitespace() {
+                    stream.append(&format!(" {word}")).await?;
+                }
+                stream.finish().await?;
             }
             Ok::<_, Error>(())
         })
@@ -24,7 +30,8 @@ async fn main() -> Result<(), Error> {
 }
 ```
 
-Run the example against staging:
+The agent learns its own ID from its token (`GET /v1/agents/me`). Run the example
+(it also answers requests and letters) against staging:
 
 ```sh
 CORTADIS_ENV=staging CORTADIS_TOKEN=cta_... cargo run -p cortadis --example echo
@@ -60,8 +67,36 @@ client.send_text(&rooms[0].id, "hello").await?;
 - One error type, `cortadis::Error`. API errors are `Error::Api { status, code,
   message, retry_after }` with `code: ErrorCode` (stable, branch on it).
 
-Operations covered: rooms, messages (read, send, typing, block actions), requests (list,
-update), letters (list, reply, mark read, archive), memories, facts (create, update).
+Operations covered: rooms, messages (read, send, typing, block actions, streaming),
+requests (list, update), letters (list, reply, mark read, archive), memories, facts
+(create, update), the agent itself (`agent_self`) and its tokens (`list_tokens`,
+`issue_token`, `rotate_token`, `revoke_token`).
+
+Streamed replies over REST: `client.stream(room, answers, thread)` returns a
+`ReplyStream`. Its first non-blank text posts the message with `?streaming=true`; each
+`append` (or `set`) sends `PATCH /v1/messages/{id}` with `append` (or `text`), and
+`finish` sends `done`. Readers see each change as an `edited` frame. An append lost on
+the way is resent as the whole text, which is safe to repeat.
+
+Token rotation: `rotate_token(agent, token, &RotateToken { grace_seconds: Some(3600),
+.. })` mints a successor with the same label and scopes while the old token keeps
+working for the grace period (or until revoked), so a deploy can switch without
+downtime. The new token is shown once.
+
+### Owner client
+
+```rust
+let owner = cortadis::OwnerClient::new(std::env::var("CORTADIS_API_KEY")?)?; // cdk_...
+let agent = owner.create_agent(&cortadis::CreateAgent::new("triage")).await?;
+let issued = owner.issue_token(&agent.id, &Default::default()).await?;
+```
+
+For automation and deploy scripts: agents (`list_agents`, `agent`, `create_agent`,
+`agent_apps`, `disconnect_app`), API keys (`list_keys`, `create_key`, `revoke_key`) and
+apps (`list_apps`, `app`, `create_app`, `update_app`, `delete_app`,
+`rotate_app_secret`). It derefs to a `Client`, so the token helpers are there too. An API
+key reaches agents, tokens (`tokens:mint`) and an agent's connected apps; keys and apps
+themselves need a person's session token.
 
 ### Realtime
 
@@ -85,17 +120,29 @@ while let Some(event) = rt.next().await {
   `client_id` after a reconnect; the server dedupes it.
 - A rejected token (401/403) ends the connection with `Error::Rejected` instead of
   retrying.
+- Streaming: `send_streaming` opens a text message and `update(id, UpdateMessage {..})`
+  grows or finishes it, answered by `updated`. An update fails with
+  `Error::NotConnected` while the socket is down or if it drops first, and is never
+  resent. Readers get `edited` frames.
+- Requests and letters are pushed as `request` and `letter` frames, with their trust.
+- `is_connected()` and `connection()` (a `watch` receiver) follow the connection.
 
 ### Agent runtime
 
+- The agent's ID comes from `GET /v1/agents/me` (or `.agent_id(...)`).
 - `on_message`: each new message in the agent's rooms, except its own, system lines and
-  history from before it started. One at a time per room, in order; acked after.
-- `on_request`: each open request assigned to the agent, once.
-- `on_letter`: each letter that arrives while it runs (needs `.agent_id(...)`); marked
-  read after.
+  history from before it started. A streamed message is handled once, when its sender
+  finishes it. One at a time per room, in order; acked after. Rooms joined later are
+  picked up from `inbox` frames.
+- `on_request`: each open request assigned to the agent, once. `on_letter`: each letter
+  that arrives while it runs; marked read once its handler succeeds. Both are pushed on
+  the socket. Open requests are read over REST once at start, both are read again after
+  a reconnect, and every `.fallback_poll_every(...)` (60s) only while the socket is down.
+  A failed handler gets the request or letter again at the next catch-up.
 - Typing is shown while a handler runs (`.typing(false)` turns it off).
 - `Context::reply` answers in place: in the room (pointing at the message, in its
-  thread), or by email for a letter.
+  thread), or by email for a letter. `Context::stream()` writes the reply in parts, over
+  the socket when connected and REST otherwise (falling back to REST if it drops).
 - Handler errors are `Error::Handler { kind, source }`. Without `.on_error(...)` the
   first one stops `run()` and is returned; with it, the agent keeps going.
 - `run()` stops on Ctrl-C; `run_until(future)` on anything. Running handlers get a grace
@@ -109,9 +156,10 @@ have are hand-written in `src/types.rs`.
 
 Forward compatibility: enums the server may extend are `#[non_exhaustive]` with an
 `Unknown` case. String enums keep the value (`Unknown(String)`); tagged unions keep the
-object (`MessageBody::Unknown(Value)`, `ServerFrame::Unknown(Value)`). That catch-all is
-the only place a `serde_json::Value` appears. A newer block kind decodes to
-`MessageBody::Unknown`; show `Message::summary` for it.
+object (`MessageBody::Unknown(Value)`, `ServerFrame::Unknown(Value)`, `Owner::Unknown`).
+Those catch-alls, and `AgentInfo::on_duty` as sent, are the only places a
+`serde_json::Value` appears. A newer block kind decodes to core's
+`Block::Unknown` (kind and fields kept); show `Message::summary` for it.
 
 ## Contract tests
 

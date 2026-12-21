@@ -2,8 +2,9 @@
 
 use crate::Endpoint;
 use crate::error::{Error, Result};
+use crate::stream::{ReplyStream, Transport};
 use crate::types::*;
-use cortadis_core::{Action, AgentId, FactId, MessageDraft, MessageId, RequestId, RoomId};
+use cortadis_core::{Action, AgentId, FactId, MessageDraft, MessageId, RequestId, RoomId, TokenId};
 use futures_util::stream::{self, Stream, TryStreamExt};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Method, StatusCode, Url};
@@ -128,7 +129,7 @@ pub struct Client {
 }
 
 /// A body-less request.
-const NO_BODY: Option<&()> = None;
+pub(crate) const NO_BODY: Option<&()> = None;
 
 impl Client {
     /// A client for this token (an agent token, `cta_...`) on production.
@@ -227,6 +228,116 @@ impl Client {
     /// Send plain text to a room.
     pub async fn send_text(&self, room: &RoomId, text: impl Into<String>) -> Result<Accepted> {
         self.send_message(room, text_draft(text.into())).await
+    }
+
+    /// `POST /v1/rooms/{id}/messages?streaming=true`: a text message that stays open.
+    /// Grow it with [`Client::update_message`] and finish it with `done`; readers see each
+    /// change as an `edited` frame. [`Client::stream`] wraps both.
+    pub async fn send_streaming(&self, room: &RoomId, mut draft: MessageDraft) -> Result<Accepted> {
+        let key = draft.client_id.get_or_insert_with(new_client_id).clone();
+        self.json(
+            Method::POST,
+            &["rooms", room.as_str(), "messages"],
+            &[("streaming", "true".to_owned())],
+            Some(&draft),
+            Some(&key),
+        )
+        .await
+    }
+
+    /// `PATCH /v1/messages/{id}`: replace (`text`) or extend (`append`) a streaming
+    /// message the caller sent, and finish it with `done`. Not retried: an append may
+    /// land twice; `text` is safe to repeat.
+    pub async fn update_message(
+        &self,
+        id: &MessageId,
+        patch: &UpdateMessage,
+    ) -> Result<MessageUpdated> {
+        self.json(
+            Method::PATCH,
+            &["messages", id.as_str()],
+            &[],
+            Some(patch),
+            None,
+        )
+        .await
+    }
+
+    /// A reply written in parts over REST, in `room`, answering `answers` and in
+    /// `thread` when given. An agent's [`crate::Context::stream`] prefers the socket.
+    pub fn stream(
+        &self,
+        room: RoomId,
+        answers: Option<MessageId>,
+        thread: Option<String>,
+    ) -> ReplyStream {
+        ReplyStream::new(Transport::rest(self.clone(), room, answers, thread))
+    }
+
+    // -- the agent and its tokens ---------------------------------------------------------
+
+    /// `GET /v1/agents/me`: the agent an agent token (`cta_...`) belongs to, and the
+    /// scopes the token was minted with.
+    pub async fn agent_self(&self) -> Result<AgentSelf> {
+        self.json(Method::GET, &["agents", "me"], &[], NO_BODY, None)
+            .await
+    }
+
+    /// `GET /v1/agents/{id}/tokens`: revoked ones included, never the secrets.
+    pub async fn list_tokens(&self, agent: &AgentId) -> Result<Vec<AgentToken>> {
+        let list: TokenList = self
+            .json(
+                Method::GET,
+                &["agents", agent.as_str(), "tokens"],
+                &[],
+                NO_BODY,
+                None,
+            )
+            .await?;
+        Ok(list.tokens)
+    }
+
+    /// `POST /v1/agents/{id}/tokens`: a new token, shown once.
+    pub async fn issue_token(&self, agent: &AgentId, opts: &IssueToken) -> Result<IssuedToken> {
+        self.json(
+            Method::POST,
+            &["agents", agent.as_str(), "tokens"],
+            &[],
+            Some(opts),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /v1/agents/{id}/tokens/{token_id}/rotate`: a successor with the old token's
+    /// label and scopes. The old one keeps working for `grace_seconds` (or until revoked
+    /// when `None`), so a deploy can switch without downtime. The new token is shown once.
+    pub async fn rotate_token(
+        &self,
+        agent: &AgentId,
+        token: &TokenId,
+        opts: &RotateToken,
+    ) -> Result<RotatedToken> {
+        self.json(
+            Method::POST,
+            &["agents", agent.as_str(), "tokens", token.as_str(), "rotate"],
+            &[],
+            Some(opts),
+            None,
+        )
+        .await
+    }
+
+    /// `DELETE /v1/agents/{id}/tokens/{token_id}`: stop a token at once.
+    pub async fn revoke_token(&self, agent: &AgentId, token: &TokenId) -> Result<()> {
+        self.empty(
+            Method::DELETE,
+            &["agents", agent.as_str(), "tokens", token.as_str()],
+            &[],
+            NO_BODY,
+            None,
+        )
+        .await
     }
 
     /// `POST /v1/rooms/{id}/typing`: show the room you're working, with a status.
@@ -401,7 +512,7 @@ impl Client {
 
     // -- transport ----------------------------------------------------------------------
 
-    async fn json<B: Serialize + ?Sized, R: DeserializeOwned>(
+    pub(crate) async fn json<B: Serialize + ?Sized, R: DeserializeOwned>(
         &self,
         method: Method,
         path: &[&str],
@@ -415,7 +526,7 @@ impl Client {
         serde_json::from_slice(&bytes).map_err(|e| Error::decode("a response body", e))
     }
 
-    async fn empty<B: Serialize + ?Sized>(
+    pub(crate) async fn empty<B: Serialize + ?Sized>(
         &self,
         method: Method,
         path: &[&str],
