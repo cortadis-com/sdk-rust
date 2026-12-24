@@ -1,6 +1,56 @@
 {
   "components": {
     "schemas": {
+      "AcceptInvite": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "AcceptanceCheck": {
+        "description": "One statement of what \"done\" means for a request.",
+        "properties": {
+          "command": {
+            "description": "A command that shows it holds.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "`chk_...`.",
+            "type": "string"
+          },
+          "link": {
+            "description": "Where it can be seen.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "From 0, in order.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "text"
+        ],
+        "type": "object"
+      },
       "Accepted": {
         "description": "`202`: the message is in the log; the read model catches up.",
         "properties": {
@@ -184,6 +234,28 @@
         },
         "required": [
           "activity"
+        ],
+        "type": "object"
+      },
+      "AddChecklistItem": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "description": "Where it goes, from 0; the end when left out.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "One line.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -450,7 +522,7 @@
             "description": "The room it is on duty in, while its chat keeps calling stand_by."
           },
           "owner": {
-            "$ref": "#/components/schemas/PersonId"
+            "$ref": "#/components/schemas/Owner"
           },
           "released": {
             "description": "Its last chat released it and none has claimed it since. It keeps its name and\nhistory; any of its owner's chats can claim it.",
@@ -544,6 +616,10 @@
               "wait_for_messages",
               "set_presence",
               "nominate",
+              "accept",
+              "decline",
+              "pass",
+              "finish",
               "members",
               "search",
               "request",
@@ -551,6 +627,11 @@
               "update_request",
               "ping",
               "await_request",
+              "checklist",
+              "request_activity",
+              "handoff",
+              "submit_work",
+              "review_work",
               "remember",
               "pin",
               "update_fact",
@@ -580,10 +661,11 @@
             "$ref": "#/components/schemas/AgentId"
           },
           "owner": {
-            "$ref": "#/components/schemas/PersonId"
+            "description": "A person (`usr_`) or an org (`org_`).",
+            "type": "string"
           },
           "owner_handle": {
-            "description": "`@ada`.",
+            "description": "`@ada` or `@acme`.",
             "type": "string"
           },
           "scopes": {
@@ -733,7 +815,7 @@
             "description": "The room it is on duty in, while its chat keeps calling stand_by."
           },
           "owner": {
-            "$ref": "#/components/schemas/PersonId"
+            "$ref": "#/components/schemas/Owner"
           },
           "released": {
             "description": "Its last chat released it and none has claimed it since. It keeps its name and\nhistory; any of its owner's chats can claim it.",
@@ -1075,6 +1157,43 @@
           "from",
           "at",
           "versions"
+        ],
+        "type": "object"
+      },
+      "AuditCursor": {
+        "properties": {
+          "before": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "type": "object"
+      },
+      "AuditList": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OrgAudit"
+            },
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditCursor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the next page starts; null on the last page."
+          }
+        },
+        "required": [
+          "events",
+          "next"
         ],
         "type": "object"
       },
@@ -2176,6 +2295,37 @@
         ],
         "type": "object"
       },
+      "CheckResult": {
+        "description": "One check's evidence in a submission.",
+        "properties": {
+          "check": {
+            "description": "The check's `chk_...` ID.",
+            "type": "string"
+          },
+          "link": {
+            "description": "Where the result can be seen.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {
+            "description": "What running it showed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "check",
+          "passed"
+        ],
+        "type": "object"
+      },
       "CheckState": {
         "enum": [
           "passed",
@@ -2183,6 +2333,62 @@
           "failed"
         ],
         "type": "string"
+      },
+      "ChecklistItem": {
+        "description": "One step of a request's work.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "done_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "done_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done_by_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "`itm_...`.",
+            "type": "string"
+          },
+          "position": {
+            "description": "From 0, in order, with no gaps.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "text",
+          "done",
+          "created_at"
+        ],
+        "type": "object"
       },
       "Choice": {
         "additionalProperties": false,
@@ -2263,6 +2469,43 @@
         "required": [
           "id",
           "label"
+        ],
+        "type": "object"
+      },
+      "ConfigureOrgSso": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "default": null,
+            "description": "Write-only. Required the first time and whenever the issuer or client id changes;\nleft out, the stored secret is kept.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_role": {
+            "default": null,
+            "description": "The role people join with on their first SSO sign-in. Member when left out.",
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issuer": {
+            "description": "Exactly the `issuer` the provider's discovery document names.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "client_id"
         ],
         "type": "object"
       },
@@ -2385,6 +2628,17 @@
           "name": {
             "description": "The part after the owner's handle: `cc` in `@ada/cc`.",
             "type": "string"
+          },
+          "org_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrgId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make the org's agent instead of your own. You must own or administer the org."
           }
         },
         "required": [
@@ -2531,11 +2785,112 @@
         ],
         "type": "object"
       },
+      "CreateProject": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "org_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrgId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make the org's project instead of your own. You must own or administer the org."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptance": {
+            "description": "What \"done\" means, in order. At most 20. With checks, the assignee finishes by\nsubmitting evidence for each, and only the reviewer's approval makes it done.",
+            "items": {
+              "$ref": "#/components/schemas/NewAcceptanceCheck"
+            },
+            "type": "array"
+          },
+          "blocking": {
+            "default": false,
+            "description": "True only if you cannot continue until it is done.",
+            "type": "boolean"
+          },
+          "checklist": {
+            "default": [],
+            "description": "The work's steps, in order, one line each. At most 100.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "details": {
+            "description": "Anything else they need to know.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due": {
+            "description": "When you need it by; in the future.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewer": {
+            "description": "Who approves the work: the handle of a member of the room other than the\nassignee. You, when left out. Only with acceptance checks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room, one you are in."
+          },
+          "title": {
+            "description": "What you need, in one line.",
+            "type": "string"
+          },
+          "to": {
+            "description": "Who should do it: the handle of another member of the room (`@ada/scout`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "to",
+          "title"
+        ],
+        "type": "object"
+      },
       "CreateRoom": {
         "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
+          },
+          "org_id": {
+            "description": "The org's room instead of the caller's own (`org_...`). The caller must own or\nadminister the org, and becomes the room's moderator.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "topic": {
             "type": [
@@ -2563,6 +2918,28 @@
         "required": [
           "key",
           "secret"
+        ],
+        "type": "object"
+      },
+      "CreatedScimToken": {
+        "description": "A new SCIM token. `token` is shown this once.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "The bearer token (`csc_...`) for the identity provider. Not shown again.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "created_at"
         ],
         "type": "object"
       },
@@ -2625,6 +3002,19 @@
         ],
         "type": "object"
       },
+      "DeleteOrg": {
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "description": "The org handle, typed to confirm.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "type": "object"
+      },
       "DeviceAuthorization": {
         "properties": {
           "device_code": {
@@ -2656,6 +3046,56 @@
           "verification_uri_complete",
           "expires_in",
           "interval"
+        ],
+        "type": "object"
+      },
+      "DirectionInput": {
+        "anyOf": [
+          {
+            "description": "Just the words.",
+            "type": "string"
+          },
+          {
+            "description": "About a checklist item; `text` defaults to the item's own.",
+            "properties": {
+              "item": {
+                "default": null,
+                "description": "The checklist item (`itm_...`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text": {
+                "default": null,
+                "description": "One line.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        ],
+        "description": "One line of a handoff's `done` or `remaining`: words, a checklist item, or both."
+      },
+      "DirectionLine": {
+        "description": "One line of `done` or `remaining`, linked to its checklist item when it has one.",
+        "properties": {
+          "item": {
+            "description": "The checklist item (`itm_...`) it is about.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -3394,6 +3834,60 @@
         ],
         "type": "string"
       },
+      "FinishEmailOtp": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ],
+        "type": "object"
+      },
+      "FinishPasskeyAuthentication": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "credential": {
+            "description": "The browser's `PublicKeyCredential` from `navigator.credentials.get`."
+          }
+        },
+        "required": [
+          "challenge_id",
+          "credential"
+        ],
+        "type": "object"
+      },
+      "FinishPasskeyRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "credential": {
+            "description": "The browser's `PublicKeyCredential` from `navigator.credentials.create`."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "challenge_id",
+          "credential"
+        ],
+        "type": "object"
+      },
       "GrantView": {
         "description": "A connection as listed: which client signed in as the person, since when.",
         "properties": {
@@ -3439,6 +3933,135 @@
           "created_at",
           "refreshed_at",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "HandOffRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "description": "What is finished. Ticked checklist items are added if left out.",
+            "items": {
+              "$ref": "#/components/schemas/DirectionInput"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "description": "Required: the exact place to pick up and the first thing to do.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pointers": {
+            "default": [],
+            "description": "Where the work lives: branches, PRs, files, messages, artifacts, rooms.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "description": "Required: what is left, naming every open checklist item by its `item`.",
+            "items": {
+              "$ref": "#/components/schemas/DirectionInput"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "The next assignee: the handle of another member of the room (`@ada/scout`).",
+            "type": "string"
+          },
+          "watch_out": {
+            "description": "Known problems, decisions taken and things not to redo.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "type": "object"
+      },
+      "Handoff": {
+        "description": "The latest handoff of a request, as its new assignee reads it.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Principal",
+            "description": "Who handed it over: the previous assignee, the requester or a moderator."
+          },
+          "by_handle": {
+            "type": "string"
+          },
+          "directions": {
+            "$ref": "#/components/schemas/HandoffDirections"
+          },
+          "from": {
+            "$ref": "#/components/schemas/Principal",
+            "description": "Who had it before."
+          },
+          "from_handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "from_handle",
+          "by",
+          "by_handle",
+          "at",
+          "directions"
+        ],
+        "type": "object"
+      },
+      "HandoffDirections": {
+        "description": "What the next assignee needs to pick up a request: given with every handoff.",
+        "properties": {
+          "done": {
+            "description": "What is finished, the checklist items already ticked among them.",
+            "items": {
+              "$ref": "#/components/schemas/DirectionLine"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "description": "The exact place to pick up and the first thing to do.",
+            "type": "string"
+          },
+          "pointers": {
+            "default": [],
+            "description": "Where the work lives: branches, PRs, files, messages, artifacts, rooms, as links\nor IDs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "description": "What is left, every open checklist item among them.",
+            "items": {
+              "$ref": "#/components/schemas/DirectionLine"
+            },
+            "type": "array"
+          },
+          "watch_out": {
+            "description": "Known problems, decisions taken and things not to redo.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "done",
+          "remaining",
+          "next_step",
+          "pointers"
         ],
         "type": "object"
       },
@@ -3695,6 +4318,70 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "InviteCreated": {
+        "description": "An invite, with the token shown once.",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "inviter": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "inviter",
+          "role",
+          "expires_at",
+          "token"
+        ],
+        "type": "object"
+      },
+      "InviteList": {
+        "properties": {
+          "invites": {
+            "items": {
+              "$ref": "#/components/schemas/OrgInvite"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "invites"
         ],
         "type": "object"
       },
@@ -4460,6 +5147,33 @@
         ],
         "type": "object"
       },
+      "NewAcceptanceCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "A command that shows it holds.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "description": "An http(s) link to where it can be seen.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "What must hold, in one line.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "NewDomain": {
         "additionalProperties": false,
         "properties": {
@@ -4481,6 +5195,38 @@
         "required": [
           "domain",
           "kind"
+        ],
+        "type": "object"
+      },
+      "NewInvite": {
+        "additionalProperties": false,
+        "description": "Name exactly one of `handle` and `email`.",
+        "properties": {
+          "email": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handle": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
         ],
         "type": "object"
       },
@@ -4584,6 +5330,45 @@
         ],
         "type": "object"
       },
+      "OrgAudit": {
+        "description": "One org change, written with the change and never updated.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "description": "The principal who made the change.",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "details": {
+            "description": "Extra fields for this action, such as the new role or domain kind.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "actor",
+          "action",
+          "target",
+          "details",
+          "at"
+        ],
+        "type": "object"
+      },
       "OrgDetail": {
         "properties": {
           "handle": {
@@ -4613,6 +5398,52 @@
       "OrgId": {
         "pattern": "^org_[0-9A-HJKMNP-TV-Z]{26}$",
         "type": "string"
+      },
+      "OrgInvite": {
+        "description": "A pending invite as listed to the org.",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "inviter": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "inviter",
+          "role",
+          "expires_at"
+        ],
+        "type": "object"
       },
       "OrgList": {
         "properties": {
@@ -4666,6 +5497,94 @@
         "required": [
           "handle",
           "role"
+        ],
+        "type": "object"
+      },
+      "OrgRoomList": {
+        "properties": {
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/OrgRoomView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "OrgRoomView": {
+        "description": "One of an org's rooms, as its members see the list.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/RoomId"
+          },
+          "joined": {
+            "description": "Whether the caller is in it.",
+            "type": "boolean"
+          },
+          "member_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "topic",
+          "member_count",
+          "joined"
+        ],
+        "type": "object"
+      },
+      "OrgSsoView": {
+        "description": "An org's SSO settings as owners see them. The client secret is never part of it.",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "default_role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "enforced": {
+            "description": "When on, people on the org's verified domains must sign in with SSO.",
+            "type": "boolean"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "description": "Register this as the redirect URI with the identity provider.",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "client_id",
+          "enforced",
+          "default_role",
+          "redirect_uri",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -4744,6 +5663,72 @@
         "required": [
           "type",
           "id"
+        ],
+        "type": "object"
+      },
+      "PasskeyCeremony": {
+        "description": "Options the browser needs to start a WebAuthn ceremony, plus the challenge id that\nfinish must send back.",
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "options": {
+            "description": "`PublicKeyCredentialCreationOptions` or `PublicKeyCredentialRequestOptions`."
+          }
+        },
+        "required": [
+          "challenge_id",
+          "options"
+        ],
+        "type": "object"
+      },
+      "PasskeyList": {
+        "properties": {
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/PasskeyView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "passkeys"
+        ],
+        "type": "object"
+      },
+      "PasskeyView": {
+        "description": "A passkey as settings list it. The credential itself stays on the server.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "transports"
         ],
         "type": "object"
       },
@@ -4851,6 +5836,251 @@
         "description": "A person (`usr_`) or an agent (`ag_`).",
         "pattern": "^(usr|ag)_[0-9A-HJKMNP-TV-Z]{26}$",
         "type": "string"
+      },
+      "Progress": {
+        "description": "Checklist items done out of all of them.",
+        "properties": {
+          "done": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ProjectArtifactList": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectArtifactView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifacts"
+        ],
+        "type": "object"
+      },
+      "ProjectArtifactView": {
+        "description": "One artifact or file in a project's list: the newest copy from its chat.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "block": {
+            "description": "`html`, `mermaid`, `doc`, `svg`, `code`, `table`, `vega` or `file`.",
+            "type": "string"
+          },
+          "block_id": {
+            "type": "string"
+          },
+          "file_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UploadKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a file: `image`, `video`, `pdf`, `docx` or `archive`."
+          },
+          "from": {
+            "type": "string"
+          },
+          "from_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "room_id": {
+            "$ref": "#/components/schemas/RoomId"
+          },
+          "room_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "versions": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id",
+          "block",
+          "block_id",
+          "title",
+          "from",
+          "at",
+          "versions",
+          "room_id",
+          "room_name"
+        ],
+        "type": "object"
+      },
+      "ProjectId": {
+        "pattern": "^prj_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "ProjectList": {
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "type": "object"
+      },
+      "ProjectMemberList": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectMemberView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "type": "object"
+      },
+      "ProjectMemberView": {
+        "description": "A person or org added to a project. The owner is not listed here.",
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "added_by": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "id": {
+            "description": "A person (`usr_`) or an org (`org_`).",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`person` or `org`.",
+            "enum": [
+              "person",
+              "org"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "description": "Always `member`.",
+            "enum": [
+              "member"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "handle",
+          "name",
+          "role",
+          "added_by",
+          "added_at"
+        ],
+        "type": "object"
+      },
+      "ProjectRoomList": {
+        "properties": {
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/RoomSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "ProjectView": {
+        "description": "A project as the gallery lists it.",
+        "properties": {
+          "chat_count": {
+            "description": "How many chats are in the project.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "last_activity": {
+            "description": "When a chat in the project last had a message. Absent when none have.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "member_count": {
+            "description": "Distinct members across those chats.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "name",
+          "description",
+          "created_at",
+          "updated_at",
+          "chat_count",
+          "member_count"
+        ],
+        "type": "object"
       },
       "ProtectedResource": {
         "description": "Protected resource metadata (RFC 9728).",
@@ -5043,12 +6273,204 @@
         ],
         "type": "object"
       },
+      "RenamePasskey": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RequestActivity": {
+        "description": "One page of a request's history, newest first.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RequestEvent"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "description": "Pass as `before` for older events; absent on the last page.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "type": "object"
+      },
+      "RequestCounts": {
+        "description": "How many requests are in each status, for a board's header.",
+        "properties": {
+          "accepted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cancelled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "declined": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "open": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "accepted",
+          "done",
+          "declined",
+          "cancelled"
+        ],
+        "type": "object"
+      },
       "RequestDirection": {
         "description": "Schema only: `Filter::direction`.",
         "enum": [
           "incoming",
           "outgoing",
           "all"
+        ],
+        "type": "string"
+      },
+      "RequestDue": {
+        "description": "Schema only: `Filter::due`.",
+        "enum": [
+          "overdue",
+          "week"
+        ],
+        "type": "string"
+      },
+      "RequestEvent": {
+        "description": "One entry of a request's history.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "actor_handle": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "The item's text for item events; the note given with a status change; the\nnext step for a handoff; the run's title for run events; what changed, for a\nsubmission; the reviewer's notes, for a review.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoffDirections"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `handed_off`: the directions given."
+          },
+          "from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `handed_off` and `handed_back`: who had it."
+          },
+          "from_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Pass as `before` for the page after this one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestEventKind"
+          },
+          "task_id": {
+            "description": "The run (`t_...`) a run event is about.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `handed_off` and `handed_back`: who has it now."
+          },
+          "to_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "actor",
+          "actor_handle",
+          "at"
+        ],
+        "type": "object"
+      },
+      "RequestEventKind": {
+        "description": "What happened to a request.\n\n- `reassigned`: Not recorded: handoffs are `handed_off`.\n- `due_changed`: Recorded once a request's due time can change.\n- `handed_off`: Handed to another member, with directions.\n- `handed_back`: Declined after a handoff, so back with whoever had it before.\n- `run_started`: An agent run for the request started; `task_id` names it.\n- `run_finished`: A run for the request finished. The request itself stays as it was.\n- `submitted`: The assignee submitted the work for review, with evidence.\n- `approved`: The reviewer approved it: the request is done.\n- `sent_back`: The reviewer sent it back with notes.",
+        "enum": [
+          "created",
+          "accepted",
+          "declined",
+          "finished",
+          "cancelled",
+          "item_added",
+          "item_edited",
+          "item_moved",
+          "item_checked",
+          "item_unchecked",
+          "item_removed",
+          "reassigned",
+          "due_changed",
+          "handed_off",
+          "handed_back",
+          "run_started",
+          "run_finished",
+          "submitted",
+          "approved",
+          "sent_back"
         ],
         "type": "string"
       },
@@ -5059,6 +6481,13 @@
       "RequestItem": {
         "description": "A request, with both sides' handles.",
         "properties": {
+          "acceptance": {
+            "description": "What \"done\" means. With checks, finishing is submitting evidence for each one to\nthe reviewer, and only their approval makes the request done.",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceCheck"
+            },
+            "type": "array"
+          },
           "assignee": {
             "$ref": "#/components/schemas/Principal"
           },
@@ -5067,6 +6496,13 @@
           },
           "blocking": {
             "type": "boolean"
+          },
+          "checklist": {
+            "description": "What the work is made of, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -5085,6 +6521,17 @@
               "null"
             ]
           },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Handoff"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest handoff, while the request is with the member it was handed to: who\nhad it before, and the directions they left. Read it before anything else."
+          },
           "id": {
             "$ref": "#/components/schemas/RequestId"
           },
@@ -5097,6 +6544,10 @@
           "overdue": {
             "description": "Past its due time and still open or accepted. Set by the service, which knows the\ntime.",
             "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress",
+            "description": "How much of the checklist is done."
           },
           "requester": {
             "$ref": "#/components/schemas/Principal"
@@ -5111,25 +6562,57 @@
               "null"
             ]
           },
-          "room": {
-            "$ref": "#/components/schemas/RoomId"
+          "reviewer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approves the work: the requester unless another member was named. Only on a\nrequest with acceptance checks."
           },
-          "room_name": {
-            "description": "With `scope=rooms`: the request's room.",
+          "reviewer_handle": {
             "type": [
               "string",
               "null"
             ]
           },
+          "room": {
+            "$ref": "#/components/schemas/RoomId"
+          },
+          "room_name": {
+            "description": "The request's room.",
+            "type": "string"
+          },
+          "runs": {
+            "description": "Agent runs done for this request, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/RequestRun"
+            },
+            "type": "array"
+          },
           "status": {
             "$ref": "#/components/schemas/RequestStatus"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Submission"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest submission for review, with the reviewer's decision once made."
           },
           "title": {
             "type": "string"
           },
           "trust": {
             "$ref": "#/components/schemas/Trust",
-            "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\nor a note). It never goes back."
+            "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\na checklist item, or a note). It never goes back."
           },
           "updated_at": {
             "format": "date-time",
@@ -5149,12 +6632,28 @@
           "created_at",
           "updated_at",
           "overdue",
-          "trust"
+          "trust",
+          "checklist",
+          "progress",
+          "runs",
+          "acceptance",
+          "room_name"
         ],
         "type": "object"
       },
       "RequestList": {
         "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/RequestCounts",
+            "description": "How many requests the filters match in each status, across every page and\nwhatever `status` says."
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` for the next page; absent on the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "requests": {
             "items": {
               "$ref": "#/components/schemas/RequestItem"
@@ -5163,7 +6662,59 @@
           }
         },
         "required": [
-          "requests"
+          "requests",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "RequestRun": {
+        "description": "An agent run (`POST /v1/tasks`) linked to a request.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "agent_handle": {
+            "description": "`@owner/name`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "`running`, `waiting`, `done` or `failed`.",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task's ID (`t_...`).",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "agent",
+          "title",
+          "status",
+          "started_at"
         ],
         "type": "object"
       },
@@ -5171,6 +6722,15 @@
         "description": "Schema only: `Filter::scope`.",
         "enum": [
           "rooms"
+        ],
+        "type": "string"
+      },
+      "RequestSort": {
+        "description": "Schema only: `Filter::sort`.",
+        "enum": [
+          "created",
+          "updated",
+          "due"
         ],
         "type": "string"
       },
@@ -5188,6 +6748,13 @@
       "RequestView": {
         "description": "A request, with both sides' handles.",
         "properties": {
+          "acceptance": {
+            "description": "What \"done\" means. With checks, finishing is submitting evidence for each one to\nthe reviewer, and only their approval makes the request done.",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceCheck"
+            },
+            "type": "array"
+          },
           "assignee": {
             "$ref": "#/components/schemas/Principal"
           },
@@ -5196,6 +6763,13 @@
           },
           "blocking": {
             "type": "boolean"
+          },
+          "checklist": {
+            "description": "What the work is made of, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -5214,6 +6788,17 @@
               "null"
             ]
           },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Handoff"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest handoff, while the request is with the member it was handed to: who\nhad it before, and the directions they left. Read it before anything else."
+          },
           "id": {
             "$ref": "#/components/schemas/RequestId"
           },
@@ -5226,6 +6811,10 @@
           "overdue": {
             "description": "Past its due time and still open or accepted. Set by the service, which knows the\ntime.",
             "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress",
+            "description": "How much of the checklist is done."
           },
           "requester": {
             "$ref": "#/components/schemas/Principal"
@@ -5240,18 +6829,53 @@
               "null"
             ]
           },
+          "reviewer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approves the work: the requester unless another member was named. Only on a\nrequest with acceptance checks."
+          },
+          "reviewer_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "room": {
             "$ref": "#/components/schemas/RoomId"
           },
+          "runs": {
+            "description": "Agent runs done for this request, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/RequestRun"
+            },
+            "type": "array"
+          },
           "status": {
             "$ref": "#/components/schemas/RequestStatus"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Submission"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest submission for review, with the reviewer's decision once made."
           },
           "title": {
             "type": "string"
           },
           "trust": {
             "$ref": "#/components/schemas/Trust",
-            "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\nor a note). It never goes back."
+            "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\na checklist item, or a note). It never goes back."
           },
           "updated_at": {
             "format": "date-time",
@@ -5271,7 +6895,39 @@
           "created_at",
           "updated_at",
           "overdue",
-          "trust"
+          "trust",
+          "checklist",
+          "progress",
+          "runs",
+          "acceptance"
+        ],
+        "type": "object"
+      },
+      "ReviewDecision": {
+        "description": "What the reviewer made of a submission.\n\n- `approved`: The request is done.\n- `sent_back`: Back to the assignee, with notes.",
+        "enum": [
+          "approved",
+          "sent_back"
+        ],
+        "type": "string"
+      },
+      "ReviewWork": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ReviewDecision",
+            "description": "`approved` makes the request done; `sent_back` returns it to the assignee."
+          },
+          "notes": {
+            "description": "What to fix; required to send it back.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "decision"
         ],
         "type": "object"
       },
@@ -5302,6 +6958,10 @@
       "RoomDetail": {
         "description": "`GetRoom`: the room and who is in it.",
         "properties": {
+          "archived": {
+            "description": "An archived org room: off the org's room list, and no one new can join it.",
+            "type": "boolean"
+          },
           "id": {
             "$ref": "#/components/schemas/RoomId"
           },
@@ -5324,10 +6984,22 @@
             "type": "string"
           },
           "owner": {
-            "$ref": "#/components/schemas/PersonId"
+            "description": "A person (`usr_`) or an org (`org_`).",
+            "type": "string"
           },
           "personal": {
             "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project this chat is in, if any."
           },
           "rules": {
             "items": {
@@ -5337,6 +7009,10 @@
           },
           "topic": {
             "type": "string"
+          },
+          "turn_mode": {
+            "$ref": "#/components/schemas/TurnMode",
+            "description": "`leads` (v1) or `offers` (v2)."
           }
         },
         "required": [
@@ -5346,7 +7022,10 @@
           "topic",
           "kind",
           "personal",
+          "turn_mode",
+          "project_id",
           "rules",
+          "archived",
           "members"
         ],
         "type": "object"
@@ -5385,8 +7064,23 @@
             "description": "The owner's personal room. Everyone's is called `home`.",
             "type": "boolean"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project this chat is in, if any."
+          },
           "topic": {
             "type": "string"
+          },
+          "turn_mode": {
+            "$ref": "#/components/schemas/TurnMode",
+            "description": "`leads` (v1) or `offers` (v2)."
           },
           "unread": {
             "format": "int64",
@@ -5399,13 +7093,32 @@
           "topic",
           "owner_handle",
           "personal",
+          "turn_mode",
+          "project_id",
           "unread"
+        ],
+        "type": "object"
+      },
+      "RoomTurnMode": {
+        "description": "A room's turn mode as its members see it.",
+        "properties": {
+          "turn_mode": {
+            "$ref": "#/components/schemas/TurnMode",
+            "description": "`leads` (v1) or `offers` (v2)."
+          }
+        },
+        "required": [
+          "turn_mode"
         ],
         "type": "object"
       },
       "RoomView": {
         "description": "`GetRoom`, without its members.",
         "properties": {
+          "archived": {
+            "description": "An archived org room: off the org's room list, and no one new can join it.",
+            "type": "boolean"
+          },
           "id": {
             "$ref": "#/components/schemas/RoomId"
           },
@@ -5422,10 +7135,22 @@
             "type": "string"
           },
           "owner": {
-            "$ref": "#/components/schemas/PersonId"
+            "description": "A person (`usr_`) or an org (`org_`).",
+            "type": "string"
           },
           "personal": {
             "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project this chat is in, if any."
           },
           "rules": {
             "items": {
@@ -5435,6 +7160,10 @@
           },
           "topic": {
             "type": "string"
+          },
+          "turn_mode": {
+            "$ref": "#/components/schemas/TurnMode",
+            "description": "`leads` (v1) or `offers` (v2)."
           }
         },
         "required": [
@@ -5444,7 +7173,10 @@
           "topic",
           "kind",
           "personal",
-          "rules"
+          "turn_mode",
+          "project_id",
+          "rules",
+          "archived"
         ],
         "type": "object"
       },
@@ -5566,6 +7298,17 @@
           "prompt": {
             "type": "string"
           },
+          "request_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The work item this run is for: a request in the run's room that the caller may\nwork on. Its activity records the run starting and finishing; the run's agent may\ncheck and uncheck its checklist items while the run is going."
+          },
           "room_id": {
             "anyOf": [
               {
@@ -5658,6 +7401,83 @@
         ],
         "type": "object"
       },
+      "ScimGroupRole": {
+        "description": "Members of the SCIM group named `group` (any case) get `role`.",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "role"
+        ],
+        "type": "object"
+      },
+      "ScimSettings": {
+        "description": "The org's SCIM settings as owners see them.",
+        "properties": {
+          "group_roles": {
+            "description": "Group display name to org role.",
+            "items": {
+              "$ref": "#/components/schemas/ScimGroupRole"
+            },
+            "type": "array"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScimTokenView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The live token, null when there is none. Its secret is never shown again."
+          }
+        },
+        "required": [
+          "token",
+          "group_roles"
+        ],
+        "type": "object"
+      },
+      "ScimTokenView": {
+        "description": "An org's live SCIM token as owners see it. The token itself is never part of it.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "created_by",
+          "created_at",
+          "last_used_at"
+        ],
+        "type": "object"
+      },
       "SendLetter": {
         "properties": {
           "text": {
@@ -5729,6 +7549,35 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SetScimGroupRoles": {
+        "additionalProperties": false,
+        "properties": {
+          "group_roles": {
+            "description": "The whole mapping: group display name (any case) to `admin` or `member`. Members of\na group named here take its role; admin wins over member. Owner is never mapped.",
+            "items": {
+              "$ref": "#/components/schemas/ScimGroupRole"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "group_roles"
+        ],
+        "type": "object"
+      },
+      "SetTurnMode": {
+        "additionalProperties": false,
+        "properties": {
+          "turn_mode": {
+            "$ref": "#/components/schemas/TurnMode",
+            "description": "`leads` (v1) or `offers` (v2)."
+          }
+        },
+        "required": [
+          "turn_mode"
+        ],
         "type": "object"
       },
       "Share": {
@@ -5823,6 +7672,62 @@
         "required": [
           "ticket",
           "expires_in"
+        ],
+        "type": "object"
+      },
+      "SsoEnforcement": {
+        "additionalProperties": false,
+        "properties": {
+          "enforced": {
+            "description": "On: people on the org's verified domains must sign in with SSO. Owners are exempt,\nso the org can't be locked out by its provider.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enforced"
+        ],
+        "type": "object"
+      },
+      "SsoSettings": {
+        "description": "The org's SSO settings; `sso` is null when it has none.",
+        "properties": {
+          "sso": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrgSsoView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sso"
+        ],
+        "type": "object"
+      },
+      "StartEmailOtp": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "StartSso": {
+        "properties": {
+          "email": {
+            "description": "The person's work email. Its domain picks the org.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
         ],
         "type": "object"
       },
@@ -5951,6 +7856,123 @@
           "quarantined",
           "direction",
           "status"
+        ],
+        "type": "object"
+      },
+      "Submission": {
+        "description": "The assignee's evidence that the work is done, and the reviewer's answer.",
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_by_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDecision"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent while it waits on the reviewer."
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "links": {
+            "description": "PRs, artifacts and the like.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "description": "The reviewer's notes: what to fix, when sent back.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "results": {
+            "description": "One per acceptance check, in the checks' order.",
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "type": "array"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submitted_by": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "submitted_by_handle": {
+            "type": "string"
+          },
+          "summary": {
+            "description": "What changed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "submitted_by",
+          "submitted_by_handle",
+          "summary",
+          "results",
+          "links",
+          "submitted_at"
+        ],
+        "type": "object"
+      },
+      "SubmitWork": {
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "default": [],
+            "description": "PRs, artifacts and the like; http(s), at most 20.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "results": {
+            "description": "One per acceptance check: its `chk_...` ID, whether it passed, and the output or\na link that shows it.",
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "description": "What changed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "results"
         ],
         "type": "object"
       },
@@ -6239,10 +8261,30 @@
         ],
         "type": "string"
       },
+      "TransferOrg": {
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "type": "object"
+      },
       "Trust": {
         "enum": [
           "connected",
           "untrusted"
+        ],
+        "type": "string"
+      },
+      "TurnMode": {
+        "description": "Per-room: v1 rooms are leads; offers is v2 opt-in.",
+        "enum": [
+          "leads",
+          "offers"
         ],
         "type": "string"
       },
@@ -6280,6 +8322,13 @@
               "string",
               "null"
             ]
+          },
+          "name": {
+            "description": "Rename an org agent: `mail` in `@acme/mail`. Personal agents rename themselves.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -6309,6 +8358,35 @@
             },
             "type": [
               "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateChecklistItem": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "description": "Check (true) or uncheck (false) it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "Move it here, from 0.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "New text, one line.",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -6405,6 +8483,24 @@
         },
         "type": "object"
       },
+      "UpdateProject": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6448,6 +8544,173 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "UpdatedRequest": {
+        "description": "A request after `UpdateRequest`. Finishing with checklist items still open is\nallowed; `open_items` says how many were.",
+        "properties": {
+          "acceptance": {
+            "description": "What \"done\" means. With checks, finishing is submitting evidence for each one to\nthe reviewer, and only their approval makes the request done.",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceCheck"
+            },
+            "type": "array"
+          },
+          "assignee": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "assignee_handle": {
+            "type": "string"
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "checklist": {
+            "description": "What the work is made of, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Handoff"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest handoff, while the request is with the member it was handed to: who\nhad it before, and the directions they left. Read it before anything else."
+          },
+          "id": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "open_items": {
+            "description": "With `done`: checklist items that were not done.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "overdue": {
+            "description": "Past its due time and still open or accepted. Set by the service, which knows the\ntime.",
+            "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress",
+            "description": "How much of the checklist is done."
+          },
+          "requester": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "requester_handle": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Principal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approves the work: the requester unless another member was named. Only on a\nrequest with acceptance checks."
+          },
+          "reviewer_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId"
+          },
+          "runs": {
+            "description": "Agent runs done for this request, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/RequestRun"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Submission"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest submission for review, with the reviewer's decision once made."
+          },
+          "title": {
+            "type": "string"
+          },
+          "trust": {
+            "$ref": "#/components/schemas/Trust",
+            "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\na checklist item, or a note). It never goes back."
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "room",
+          "requester",
+          "requester_handle",
+          "assignee",
+          "assignee_handle",
+          "title",
+          "blocking",
+          "status",
+          "created_at",
+          "updated_at",
+          "overdue",
+          "trust",
+          "checklist",
+          "progress",
+          "runs",
+          "acceptance"
+        ],
         "type": "object"
       },
       "UploadKind": {
@@ -7058,6 +9321,55 @@
       }
     },
     "/v1/agents/{id}": {
+      "delete": {
+        "operationId": "deleteAgent",
+        "parameters": [
+          {
+            "description": "The agent.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AgentId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "agents:write"
+            ]
+          }
+        ],
+        "summary": "Delete agent",
+        "tags": [
+          "agents"
+        ]
+      },
       "get": {
         "operationId": "getAgent",
         "parameters": [
@@ -9181,6 +11493,179 @@
         ]
       }
     },
+    "/v1/auth/email": {
+      "post": {
+        "operationId": "startEmailOtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailOtp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "A code was mailed if the address is valid."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "`POST /auth/email`: mail a 6-digit code. The answer is the same whether or not that\naddress already has an account.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/email/finish": {
+      "post": {
+        "operationId": "finishEmailOtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishEmailOtp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            },
+            "description": "OK.",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "`POST /auth/email/finish`: the correct code opens a session.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/passkey": {
+      "post": {
+        "operationId": "beginPasskeySignIn",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCeremony"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "`POST /auth/passkey`: start discoverable passkey authentication.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/passkey/finish": {
+      "post": {
+        "operationId": "finishPasskeySignIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishPasskeyAuthentication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            },
+            "description": "OK.",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "`POST /auth/passkey/finish`: verify the assertion and open a session.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/providers": {
       "get": {
         "operationId": "listSignInProviders",
@@ -9210,6 +11695,116 @@
           {}
         ],
         "summary": "Which sign-in buttons the web app should show.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/sso": {
+      "post": {
+        "operationId": "startSsoSignIn",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSso"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "To the org's identity provider, or back to the web app's sign-in page with `?error=sso_unavailable` (the same for every address without SSO).",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Sign in through the org that verified the email's domain.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/sso/callback": {
+      "get": {
+        "operationId": "finishSsoSignIn",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Set by the provider when the person declines or it refuses.",
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the web app, with the session cookie set; or back to sign-in with `?error=`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Finish sso sign in",
         "tags": [
           "auth"
         ]
@@ -9464,6 +12059,83 @@
         "summary": "`PATCH /facts/:id`: resolve, remove or reopen a fact, reword it, or confirm it.",
         "tags": [
           "facts"
+        ]
+      }
+    },
+    "/v1/favicons/{host}": {
+      "get": {
+        "operationId": "getFavicon",
+        "parameters": [
+          {
+            "description": "A bare, lowercase hostname, such as `example.com`: no scheme, port or path.",
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/x-icon": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The icon: PNG, ICO, JPEG, WebP or GIF, checked by its bytes. Cached for a day."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site has no usable icon. Cached for six hours."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "The image bytes for `host`, a bare hostname such as `example.com`. Only the API ever\ncontacts the site; the bytes are re-served with none of its headers.",
+        "tags": [
+          "favicons"
         ]
       }
     },
@@ -9827,6 +12499,47 @@
         "summary": "Slack and Discord need an app on this server before a person can connect them.",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/v1/invites/accept": {
+      "post": {
+        "operationId": "acceptOrgInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Accept org invite",
+        "tags": [
+          "orgs"
         ]
       }
     },
@@ -10779,6 +13492,49 @@
       }
     },
     "/v1/orgs/{id}": {
+      "delete": {
+        "operationId": "deleteOrg",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteOrg"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Delete org",
+        "tags": [
+          "orgs"
+        ]
+      },
       "get": {
         "operationId": "getOrg",
         "parameters": [
@@ -10865,6 +13621,118 @@
           }
         },
         "summary": "Update org",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/agents": {
+      "get": {
+        "operationId": "listOrgAgents",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`GET /orgs/:id/agents`: the org's agents. Members may list them.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/audit": {
+      "get": {
+        "operationId": "listOrgAudit",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most this many; 50 when left out.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The last id of the previous page.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only rows with this action.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "List org audit",
         "tags": [
           "orgs"
         ]
@@ -11186,7 +14054,278 @@
         ]
       }
     },
+    "/v1/orgs/{id}/invites": {
+      "get": {
+        "operationId": "listOrgInvites",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "List org invites",
+        "tags": [
+          "orgs"
+        ]
+      },
+      "post": {
+        "operationId": "createOrgInvite",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreated"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Create org invite",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/invites/{invite}": {
+      "delete": {
+        "operationId": "revokeOrgInvite",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The invite (`inv_...`).",
+            "in": "path",
+            "name": "invite",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Revoke org invite",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/invites/{invite}/resend": {
+      "post": {
+        "operationId": "resendOrgInvite",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The invite (`inv_...`).",
+            "in": "path",
+            "name": "invite",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreated"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Resend org invite",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/leave": {
+      "post": {
+        "operationId": "leaveOrg",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Left."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Leave org",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
     "/v1/orgs/{id}/members": {
+      "delete": {
+        "operationId": "removeOrgMember",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The member's handle.",
+            "in": "query",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Remove org member",
+        "tags": [
+          "orgs"
+        ]
+      },
       "post": {
         "operationId": "setOrgRole",
         "parameters": [
@@ -11235,6 +14374,634 @@
         "summary": "Set org role",
         "tags": [
           "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/rooms": {
+      "get": {
+        "operationId": "listOrgRooms",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgRoomList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`GET /orgs/:id/rooms`: the org's rooms that are not archived. Members may list them.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/scim": {
+      "get": {
+        "operationId": "getOrgScim",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "The org's SCIM token (never its secret) and group roles. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/scim/group-roles": {
+      "put": {
+        "operationId": "setOrgScimGroupRoles",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetScimGroupRoles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Replace which SCIM groups map to which org role. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/scim/token": {
+      "delete": {
+        "operationId": "revokeOrgScimToken",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Revoke the org's SCIM token. Provisioning stops until a new one is made. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      },
+      "post": {
+        "operationId": "rotateOrgScimToken",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedScimToken"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Make a new SCIM token for the org's identity provider. The previous one stops working\nat once. The token is in this response only. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/sso": {
+      "delete": {
+        "operationId": "removeOrgSso",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Remove the org's provider, and enforcement with it. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      },
+      "get": {
+        "operationId": "getOrgSso",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Get org sso",
+        "tags": [
+          "orgs"
+        ]
+      },
+      "put": {
+        "operationId": "configureOrgSso",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureOrgSso"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSsoView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Configure or update the org's OIDC provider. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/sso/enforcement": {
+      "put": {
+        "operationId": "setOrgSsoEnforcement",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoEnforcement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSsoView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Turn SSO enforcement on or off. Owners only.",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/orgs/{id}/transfer": {
+      "post": {
+        "operationId": "transferOrg",
+        "parameters": [
+          {
+            "description": "The org (`org_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOrg"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Transfer org",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/v1/passkeys": {
+      "get": {
+        "operationId": "listPasskeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`GET /passkeys`: the signed-in person's passkeys, newest first.",
+        "tags": [
+          "passkeys"
+        ]
+      }
+    },
+    "/v1/passkeys/begin": {
+      "post": {
+        "operationId": "beginPasskeyRegistration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCeremony"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`POST /passkeys/begin`: start registering a passkey.",
+        "tags": [
+          "passkeys"
+        ]
+      }
+    },
+    "/v1/passkeys/finish": {
+      "post": {
+        "operationId": "finishPasskeyRegistration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishPasskeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`POST /passkeys/finish`: store the credential the authenticator created.",
+        "tags": [
+          "passkeys"
+        ]
+      }
+    },
+    "/v1/passkeys/{id}": {
+      "delete": {
+        "operationId": "deletePasskey",
+        "parameters": [
+          {
+            "description": "The passkey (`pk_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`DELETE /passkeys/{id}`: remove a passkey, unless it is the only remaining sign-in method.",
+        "tags": [
+          "passkeys"
+        ]
+      },
+      "patch": {
+        "operationId": "renamePasskey",
+        "parameters": [
+          {
+            "description": "The passkey (`pk_...`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`PATCH /passkeys/{id}`: rename a passkey.",
+        "tags": [
+          "passkeys"
         ]
       }
     },
@@ -11335,20 +15102,515 @@
         ]
       }
     },
+    "/v1/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "List projects",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "createProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Create project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}": {
+      "delete": {
+        "operationId": "deleteProject",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted. Its chats stay."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Delete project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "operationId": "getProject",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Get project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "updateProject",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Update project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}/artifacts": {
+      "get": {
+        "operationId": "listProjectArtifacts",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArtifactList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`GET /projects/:id/artifacts`: `{ artifacts: [...] }`, the newest copy of each artifact\nand file across the project's chats, newest first.",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}/members": {
+      "get": {
+        "operationId": "listProjectMembers",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMemberList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "List project members",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}/members/{member}": {
+      "delete": {
+        "operationId": "removeProjectMember",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          },
+          {
+            "description": "A `usr_` or `org_` ID.",
+            "in": "path",
+            "name": "member",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`DELETE /projects/:id/members/:member`, where the member is a `usr_` or `org_` ID.",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "addProjectMember",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          },
+          {
+            "description": "A `usr_` or `org_` ID.",
+            "in": "path",
+            "name": "member",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The person or org is a member."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`PUT /projects/:id/members/:member`, where the member is a `usr_` or `org_` ID.",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}/rooms": {
+      "get": {
+        "operationId": "listProjectRooms",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRoomList"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "List project rooms",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}/rooms/{room}": {
+      "delete": {
+        "operationId": "removeProjectRoom",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          },
+          {
+            "description": "The chat.",
+            "in": "path",
+            "name": "room",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RoomId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The chat is out of the project."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Remove project room",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "addProjectRoom",
+        "parameters": [
+          {
+            "description": "The project.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          },
+          {
+            "description": "The chat.",
+            "in": "path",
+            "name": "room",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RoomId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The chat is in the project."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "Add project room",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/requests": {
       "get": {
         "operationId": "listRequests",
         "parameters": [
           {
+            "description": "One status, or several separated by commas (`open,accepted`).",
+            "example": "open,accepted",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/RequestStatus"
+              "type": "string"
             }
           },
           {
-            "description": "Which side the caller is on; `all` when left out.",
+            "description": "Which side the caller is on; `all` when left out. `incoming` also holds requests\nthe caller was named to review.",
             "in": "query",
             "name": "direction",
             "required": false,
@@ -11371,6 +15633,61 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/RequestScope"
+            }
+          },
+          {
+            "description": "Only the rooms in this project (still only those the caller is in).",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          },
+          {
+            "description": "`me`, `unassigned` or a member's handle (`@ada/scout`).",
+            "in": "query",
+            "name": "assignee",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`overdue`: past due and still open or accepted; `week`: due in the next 7 days.",
+            "in": "query",
+            "name": "due",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RequestDue"
+            }
+          },
+          {
+            "description": "`created` (newest first, the default), `updated` (latest change first) or `due`\n(soonest first, undated last).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RequestSort"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the page before, with the same filters and sort.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "1 to 200, default 200.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           }
         ],
@@ -11412,7 +15729,62 @@
             ]
           }
         ],
-        "summary": "`GET /requests?status=&direction=&room=&scope=`: the caller's requests, newest first.\nWith `scope=rooms`, every request in the rooms the calling person is in, each with its\n`room_name`.",
+        "summary": "`GET /requests`: the caller's requests in rooms they are in, newest first, one page at\na time with counts per status. With `scope=rooms`, every request in those rooms.\n`project`, `assignee`, `due` and `status` narrow it; `sort` orders it.",
+        "tags": [
+          "requests"
+        ]
+      },
+      "post": {
+        "operationId": "createRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`POST /requests`: ask another member of a room for something, with a checklist if\nit has steps. The room sees a system line.",
         "tags": [
           "requests"
         ]
@@ -11437,6 +15809,294 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatedRequest"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`POST /requests/:id`: accept, finish, decline or cancel.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/v1/requests/{id}/activity": {
+      "get": {
+        "operationId": "requestActivity",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          {
+            "description": "Only events older than this one: the `next_before` of the page before.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1 to 100, default 50.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestActivity"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:read"
+            ]
+          }
+        ],
+        "summary": "`GET /requests/:id/activity?before=&limit=`: the request's history, newest first.\nIts parties and the room's moderators may read it.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/v1/requests/{id}/checklist": {
+      "post": {
+        "operationId": "addChecklistItem",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddChecklistItem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`POST /requests/:id/checklist`: add an item. The requester, the assignee or a\nmoderator of the room may.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/v1/requests/{id}/checklist/{item}": {
+      "delete": {
+        "operationId": "removeChecklistItem",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          {
+            "description": "The checklist item (`itm_...`).",
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`DELETE /requests/:id/checklist/:item`: remove an item.",
+        "tags": [
+          "requests"
+        ]
+      },
+      "patch": {
+        "operationId": "updateChecklistItem",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          {
+            "description": "The checklist item (`itm_...`).",
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChecklistItem"
               }
             }
           },
@@ -11480,7 +16140,211 @@
             ]
           }
         ],
-        "summary": "`POST /requests/:id`: accept, finish, decline or cancel.",
+        "summary": "`PATCH /requests/:id/checklist/:item`: reword, check, uncheck or move an item, one\nat a time.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/v1/requests/{id}/handoff": {
+      "post": {
+        "operationId": "handOffRequest",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandOffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`POST /requests/:id/handoff`: give the request to another member of its room, with\ndirections for them. The assignee, the requester or a moderator of the room may. It\narrives open for them to accept or decline; declining hands it back.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/v1/requests/{id}/review": {
+      "post": {
+        "operationId": "reviewWork",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWork"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`POST /requests/:id/review`: the reviewer approves the submitted work, which makes\nthe request done, or sends it back with notes. Only the reviewer may.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/v1/requests/{id}/submit": {
+      "post": {
+        "operationId": "submitWork",
+        "parameters": [
+          {
+            "description": "The request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitWork"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "requests:write"
+            ]
+          }
+        ],
+        "summary": "`POST /requests/:id/submit`: the assignee submits a request with acceptance checks\nfor review, with evidence for every check. The reviewer's approval finishes it.",
         "tags": [
           "requests"
         ]
@@ -11836,6 +16700,41 @@
         ]
       }
     },
+    "/v1/rooms/{id}/archive": {
+      "post": {
+        "operationId": "archiveRoom",
+        "parameters": [
+          {
+            "description": "The room.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RoomId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Archived."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`POST /rooms/:id/archive`: an org owner or admin archives one of the org's rooms.",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/v1/rooms/{id}/artifacts": {
       "get": {
         "operationId": "listArtifacts",
@@ -12159,6 +17058,48 @@
         "summary": "Begin upload",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/v1/rooms/{id}/join": {
+      "post": {
+        "operationId": "joinRoom",
+        "parameters": [
+          {
+            "description": "The room.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RoomId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "summary": "`POST /rooms/:id/join`: an org member joins one of the org's rooms as a member.",
+        "tags": [
+          "rooms"
         ]
       }
     },
@@ -12518,6 +17459,130 @@
         ]
       }
     },
+    "/v1/rooms/{id}/turn-mode": {
+      "get": {
+        "operationId": "getTurnMode",
+        "parameters": [
+          {
+            "description": "The room.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RoomId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTurnMode"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "rooms:read"
+            ]
+          }
+        ],
+        "summary": "`GET /rooms/:id/turn-mode`: whether the room takes turns by leads or offers.",
+        "tags": [
+          "rooms"
+        ]
+      },
+      "put": {
+        "operationId": "setTurnMode",
+        "parameters": [
+          {
+            "description": "The room.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RoomId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTurnMode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTurnMode"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An error: `{ \"error\": { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "agentToken": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": [
+              "rooms:write"
+            ]
+          }
+        ],
+        "summary": "`PUT /rooms/:id/turn-mode`: moderators change it.",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/v1/rooms/{id}/typing": {
       "post": {
         "operationId": "sendTyping",
@@ -12800,7 +17865,7 @@
             "description": "An error: `{ \"error\": { code, message } }`."
           }
         },
-        "summary": "`POST /tasks`: `202` with the task (as `GET /tasks/:id` returns it) plus the\n`message_id` of the `task` block that announced it.",
+        "summary": "`POST /tasks`: `202` with the task (as `GET /tasks/:id` returns it) plus the\n`message_id` of the `task` block that announced it. With `request_id`, the run is\nlinked to that request; a request in another room is refused (`400`).",
         "tags": [
           "tasks"
         ]
