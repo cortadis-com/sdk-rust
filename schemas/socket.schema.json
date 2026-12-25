@@ -1,5 +1,43 @@
 {
   "$defs": {
+    "AcceptanceCheck": {
+      "description": "One statement of what \"done\" means for a request.",
+      "properties": {
+        "command": {
+          "description": "A command that shows it holds.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "`chk_...`.",
+          "type": "string"
+        },
+        "link": {
+          "description": "Where it can be seen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "description": "From 0, in order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "text"
+      ],
+      "type": "object"
+    },
     "Ack": {
       "properties": {
         "room": {
@@ -1124,6 +1162,37 @@
       ],
       "type": "object"
     },
+    "CheckResult": {
+      "description": "One check's evidence in a submission.",
+      "properties": {
+        "check": {
+          "description": "The check's `chk_...` ID.",
+          "type": "string"
+        },
+        "link": {
+          "description": "Where the result can be seen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "What running it showed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "check",
+        "passed"
+      ],
+      "type": "object"
+    },
     "CheckState": {
       "enum": [
         "passed",
@@ -1131,6 +1200,130 @@
         "failed"
       ],
       "type": "string"
+    },
+    "ChecklistItem": {
+      "description": "One step of a request's work.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "done_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "done_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "done_by_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "`itm_...`.",
+          "type": "string"
+        },
+        "position": {
+          "description": "From 0, in order, with no gaps.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "text",
+        "done",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ChildItem": {
+      "description": "One sub-item of a request, as its parent shows it.",
+      "properties": {
+        "assignee": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assignee_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "description": "True when it sits in a room the caller is not in: only `id` and `status` show.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Progress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much of its own checklist is done."
+        },
+        "room": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoomId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/RequestStatus"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust": {
+          "$ref": "#/$defs/Trust",
+          "description": "`untrusted` once a tainted session wrote any of its words."
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "trust"
+      ],
+      "type": "object"
     },
     "Choice": {
       "additionalProperties": false,
@@ -1346,6 +1539,25 @@
       "required": [
         "id",
         "label"
+      ],
+      "type": "object"
+    },
+    "DirectionLine": {
+      "description": "One line of `done` or `remaining`, linked to its checklist item when it has one.",
+      "properties": {
+        "item": {
+          "description": "The checklist item (`itm_...`) it is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
       ],
       "type": "object"
     },
@@ -1659,6 +1871,86 @@
       ],
       "type": "string"
     },
+    "Handoff": {
+      "description": "The latest handoff of a request, as its new assignee reads it.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Principal",
+          "description": "Who handed it over: the previous assignee, the requester or a moderator."
+        },
+        "by_handle": {
+          "type": "string"
+        },
+        "directions": {
+          "$ref": "#/$defs/HandoffDirections"
+        },
+        "from": {
+          "$ref": "#/$defs/Principal",
+          "description": "Who had it before."
+        },
+        "from_handle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "from_handle",
+        "by",
+        "by_handle",
+        "at",
+        "directions"
+      ],
+      "type": "object"
+    },
+    "HandoffDirections": {
+      "description": "What the next assignee needs to pick up a request: given with every handoff.",
+      "properties": {
+        "done": {
+          "description": "What is finished, the checklist items already ticked among them.",
+          "items": {
+            "$ref": "#/$defs/DirectionLine"
+          },
+          "type": "array"
+        },
+        "next_step": {
+          "description": "The exact place to pick up and the first thing to do.",
+          "type": "string"
+        },
+        "pointers": {
+          "default": [],
+          "description": "Where the work lives: branches, PRs, files, messages, artifacts, rooms, as links\nor IDs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "remaining": {
+          "description": "What is left, every open checklist item among them.",
+          "items": {
+            "$ref": "#/$defs/DirectionLine"
+          },
+          "type": "array"
+        },
+        "watch_out": {
+          "description": "Known problems, decisions taken and things not to redo.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "done",
+        "remaining",
+        "next_step",
+        "pointers"
+      ],
+      "type": "object"
+    },
     "Image": {
       "additionalProperties": false,
       "properties": {
@@ -1729,6 +2021,26 @@
       "pattern": "^(usr|ag)_[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
     },
+    "Progress": {
+      "description": "Checklist items done out of all of them.",
+      "properties": {
+        "done": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done",
+        "total"
+      ],
+      "type": "object"
+    },
     "Quarantine": {
       "description": "What the agent sees in place of a stranger's words. Absent on everything else.",
       "properties": {
@@ -1768,6 +2080,94 @@
       "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
     },
+    "RequestLink": {
+      "description": "A link from a request to the work elsewhere: a GitHub PR or issue, a Linear or\nNotion page. Plain: nothing is fetched or synced. Its `id` is what evidence cites.",
+      "properties": {
+        "added_by": {
+          "$ref": "#/$defs/Principal"
+        },
+        "added_by_handle": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "description": "`lnk_...`.",
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "An `http` or `https` URL, without credentials.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "url",
+        "added_by",
+        "added_by_handle",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "RequestRun": {
+      "description": "An agent run (`POST /v1/tasks`) linked to a request.",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/Principal"
+        },
+        "agent_handle": {
+          "description": "`@owner/name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "description": "`running`, `waiting`, `done` or `failed`.",
+          "enum": [
+            "running",
+            "waiting",
+            "done",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "task_id": {
+          "description": "The task's ID (`t_...`).",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "agent",
+        "title",
+        "status",
+        "started_at"
+      ],
+      "type": "object"
+    },
     "RequestStatus": {
       "description": "Where a request stands. `done`, `declined` and `cancelled` are final.",
       "enum": [
@@ -1782,6 +2182,13 @@
     "RequestView": {
       "description": "A request, with both sides' handles.",
       "properties": {
+        "acceptance": {
+          "description": "What \"done\" means. With checks, finishing is submitting evidence for each one to\nthe reviewer, and only their approval makes the request done.",
+          "items": {
+            "$ref": "#/$defs/AcceptanceCheck"
+          },
+          "type": "array"
+        },
         "assignee": {
           "$ref": "#/$defs/Principal"
         },
@@ -1790,6 +2197,20 @@
         },
         "blocking": {
           "type": "boolean"
+        },
+        "checklist": {
+          "description": "What the work is made of, in order.",
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          },
+          "type": "array"
+        },
+        "children": {
+          "description": "Its sub-items, oldest first. One in a room the caller is not in shows only its\nID and status.",
+          "items": {
+            "$ref": "#/$defs/ChildItem"
+          },
+          "type": "array"
         },
         "created_at": {
           "format": "date-time",
@@ -1808,8 +2229,26 @@
             "null"
           ]
         },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Handoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The latest handoff, while the request is with the member it was handed to: who\nhad it before, and the directions they left. Read it before anything else."
+        },
         "id": {
           "$ref": "#/$defs/RequestId"
+        },
+        "links": {
+          "description": "Where the work lives elsewhere (a PR, an issue, a doc), oldest first.",
+          "items": {
+            "$ref": "#/$defs/RequestLink"
+          },
+          "type": "array"
         },
         "note": {
           "type": [
@@ -1820,6 +2259,21 @@
         "overdue": {
           "description": "Past its due time and still open or accepted. Set by the service, which knows the\ntime.",
           "type": "boolean"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequestId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The request this one is a sub-item of."
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress",
+          "description": "How much of the checklist is done."
         },
         "requester": {
           "$ref": "#/$defs/Principal"
@@ -1834,18 +2288,64 @@
             "null"
           ]
         },
+        "reviewer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who approves the work: the requester unless another member was named. Only on a\nrequest with acceptance checks."
+        },
+        "reviewer_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rollup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Progress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With sub-items: its progress, the checklist and the sub-items together. A done\nsub-item counts as done; a declined or cancelled one does not count."
+        },
         "room": {
           "$ref": "#/$defs/RoomId"
         },
+        "runs": {
+          "description": "Agent runs done for this request, oldest first.",
+          "items": {
+            "$ref": "#/$defs/RequestRun"
+          },
+          "type": "array"
+        },
         "status": {
           "$ref": "#/$defs/RequestStatus"
+        },
+        "submission": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Submission"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The latest submission for review, with the reviewer's decision once made."
         },
         "title": {
           "type": "string"
         },
         "trust": {
           "$ref": "#/$defs/Trust",
-          "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\nor a note). It never goes back."
+          "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\na checklist item, or a note). It never goes back."
         },
         "updated_at": {
           "format": "date-time",
@@ -1865,9 +2365,22 @@
         "created_at",
         "updated_at",
         "overdue",
-        "trust"
+        "trust",
+        "checklist",
+        "progress",
+        "runs",
+        "acceptance",
+        "links"
       ],
       "type": "object"
+    },
+    "ReviewDecision": {
+      "description": "What the reviewer made of a submission.\n\n- `approved`: The request is done.\n- `sent_back`: Back to the assignee, with notes.",
+      "enum": [
+        "approved",
+        "sent_back"
+      ],
+      "type": "string"
     },
     "RoomId": {
       "pattern": "^room_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -2062,6 +2575,7 @@
           "event": "#/$defs/ServerFrameEvent",
           "inbox": "#/$defs/ServerFrameInbox",
           "letter": "#/$defs/ServerFrameLetter",
+          "offer": "#/$defs/ServerFrameOffer",
           "pong": "#/$defs/ServerFramePong",
           "request": "#/$defs/ServerFrameRequest",
           "sent": "#/$defs/ServerFrameSent",
@@ -2106,6 +2620,9 @@
         },
         {
           "$ref": "#/$defs/ServerFrameLetter"
+        },
+        {
+          "$ref": "#/$defs/ServerFrameOffer"
         },
         {
           "$ref": "#/$defs/ServerFrameError"
@@ -2236,6 +2753,38 @@
         "agent",
         "trust",
         "letter"
+      ],
+      "type": "object"
+    },
+    "ServerFrameOffer": {
+      "description": "The thread in `room` was offered to this agent as offer `offer`, until `ends`.",
+      "properties": {
+        "ends": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "offer": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "offer",
+          "type": "string"
+        },
+        "room": {
+          "$ref": "#/$defs/RoomId"
+        },
+        "thread": {
+          "$ref": "#/$defs/MessageId"
+        }
+      },
+      "required": [
+        "op",
+        "room",
+        "thread",
+        "offer",
+        "ends"
       ],
       "type": "object"
     },
@@ -2577,6 +3126,94 @@
         "quarantined",
         "direction",
         "status"
+      ],
+      "type": "object"
+    },
+    "Submission": {
+      "description": "The assignee's evidence that the work is done, and the reviewer's answer.",
+      "properties": {
+        "decided_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decided_by_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewDecision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent while it waits on the reviewer."
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "links": {
+          "description": "PRs, artifacts and the like.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "description": "The reviewer's notes: what to fix, when sent back.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "results": {
+          "description": "One per acceptance check, in the checks' order.",
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "submitted_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "submitted_by": {
+          "$ref": "#/$defs/Principal"
+        },
+        "submitted_by_handle": {
+          "type": "string"
+        },
+        "summary": {
+          "description": "What changed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "submitted_by",
+        "submitted_by_handle",
+        "summary",
+        "results",
+        "links",
+        "submitted_at"
       ],
       "type": "object"
     },
