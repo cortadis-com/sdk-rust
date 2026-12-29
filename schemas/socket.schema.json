@@ -1,5 +1,43 @@
 {
   "$defs": {
+    "AcceptanceCheck": {
+      "description": "One statement of what \"done\" means for a request.",
+      "properties": {
+        "command": {
+          "description": "A command that shows it holds.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "`chk_...`.",
+          "type": "string"
+        },
+        "link": {
+          "description": "Where it can be seen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "description": "From 0, in order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "text"
+      ],
+      "type": "object"
+    },
     "Ack": {
       "properties": {
         "room": {
@@ -213,10 +251,12 @@
       "type": "object"
     },
     "ApprovalDecision": {
+      "description": "- `expired`: Nobody decided in time while no client was attached to the agent that asked\n(section 8.2). Like a denial, the step does not run.",
       "enum": [
         "pending",
         "approved",
-        "denied"
+        "denied",
+        "expired"
       ],
       "type": "string"
     },
@@ -239,6 +279,22 @@
       },
       "required": [
         "state"
+      ],
+      "type": "object"
+    },
+    "Attach": {
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentId"
+        },
+        "token": {
+          "description": "The agent's bearer token. It must resolve to `agent`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "token"
       ],
       "type": "object"
     },
@@ -1099,6 +1155,47 @@
       ],
       "type": "object"
     },
+    "Blocker": {
+      "description": "One item a request waits on.",
+      "properties": {
+        "hidden": {
+          "description": "True when it sits in a room the caller is not in: only `id` and `status` show.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "room": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoomId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/RequestStatus"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust": {
+          "$ref": "#/$defs/Trust",
+          "description": "`untrusted` once a tainted session wrote any of its words."
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "trust"
+      ],
+      "type": "object"
+    },
     "Cell": {
       "additionalProperties": false,
       "description": "One cell. `text` holds a text, number, url, date (`YYYY-MM-DD`), checkbox\n(`true` or `false`) or a single option id. `options` holds a multi-select.",
@@ -1124,6 +1221,37 @@
       ],
       "type": "object"
     },
+    "CheckResult": {
+      "description": "One check's evidence in a submission.",
+      "properties": {
+        "check": {
+          "description": "The check's `chk_...` ID.",
+          "type": "string"
+        },
+        "link": {
+          "description": "Where the result can be seen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "What running it showed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "check",
+        "passed"
+      ],
+      "type": "object"
+    },
     "CheckState": {
       "enum": [
         "passed",
@@ -1131,6 +1259,141 @@
         "failed"
       ],
       "type": "string"
+    },
+    "ChecklistItem": {
+      "description": "One step of a request's work.",
+      "properties": {
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemApproval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present on an approval item: a step only a person can tick, by approving it.\nAgents can never tick one. It is `done` once approved."
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "done_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "done_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "done_by_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "`itm_...`.",
+          "type": "string"
+        },
+        "position": {
+          "description": "From 0, in order, with no gaps.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "text",
+        "done",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ChildItem": {
+      "description": "One sub-item of a request, as its parent shows it.",
+      "properties": {
+        "assignee": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assignee_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "description": "True when it sits in a room the caller is not in: only `id` and `status` show.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Progress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much of its own checklist is done."
+        },
+        "room": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoomId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/RequestStatus"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust": {
+          "$ref": "#/$defs/Trust",
+          "description": "`untrusted` once a tainted session wrote any of its words."
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "trust"
+      ],
+      "type": "object"
     },
     "Choice": {
       "additionalProperties": false,
@@ -1147,6 +1410,14 @@
         "label"
       ],
       "type": "object"
+    },
+    "ClaimRelease": {
+      "description": "Where a request goes when a claim on it expires: `open`, for any member of the room\nto claim, or `requester`, back with whoever asked for it to pass on.",
+      "enum": [
+        "open",
+        "requester"
+      ],
+      "type": "string"
     },
     "ClientFrame": {
       "description": "A frame the client sends.",
@@ -1349,6 +1620,60 @@
       ],
       "type": "object"
     },
+    "Delivered": {
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentId"
+        },
+        "request": {
+          "$ref": "#/$defs/RequestId"
+        }
+      },
+      "required": [
+        "agent",
+        "request"
+      ],
+      "type": "object"
+    },
+    "Detach": {
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentId"
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "type": "object"
+    },
+    "DetachReason": {
+      "description": "- `asked`: The daemon sent `detach`.\n- `moved`: The agent was moved to another machine.\n- `revoked`: The agent's token stopped working.",
+      "enum": [
+        "asked",
+        "moved",
+        "revoked"
+      ],
+      "type": "string"
+    },
+    "DirectionLine": {
+      "description": "One line of `done` or `remaining`, linked to its checklist item when it has one.",
+      "properties": {
+        "item": {
+          "description": "The checklist item (`itm_...`) it is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
     "Envelope": {
       "description": "A message as the server sends it: in a room's history, and in socket `event` and\n`edited` frames.",
       "discriminator": {
@@ -1452,6 +1777,17 @@
             "integer",
             "null"
           ]
+        },
+        "session_link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where an agent sender's working session lives. Absent for people."
         },
         "state": {
           "anyOf": [
@@ -1566,7 +1902,7 @@
       "type": "object"
     },
     "ErrorCode": {
-      "description": "The stable error codes, the same ones REST uses.",
+      "description": "The codes an `error` frame carries: the protocol's, and `limit_reached` for an\nentitlement refusal (#351), which is not in `rtp` yet.",
       "enum": [
         "unauthenticated",
         "forbidden",
@@ -1575,6 +1911,7 @@
         "conflict",
         "rate_limited",
         "unavailable",
+        "limit_reached",
         "internal"
       ],
       "type": "string"
@@ -1659,6 +1996,101 @@
       ],
       "type": "string"
     },
+    "Handoff": {
+      "description": "The latest handoff of a request, as its new assignee reads it.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Principal",
+          "description": "Who handed it over: the previous assignee, the requester or a moderator."
+        },
+        "by_handle": {
+          "type": "string"
+        },
+        "directions": {
+          "$ref": "#/$defs/HandoffDirections"
+        },
+        "from": {
+          "$ref": "#/$defs/Principal",
+          "description": "Who had it before."
+        },
+        "from_handle": {
+          "type": "string"
+        },
+        "system": {
+          "description": "The system drafted these directions from the last activity when `from`'s claim\nexpired; `from` did not write them. `by` is then `from`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from",
+        "from_handle",
+        "by",
+        "by_handle",
+        "at",
+        "directions"
+      ],
+      "type": "object"
+    },
+    "HandoffDirections": {
+      "description": "What the next assignee needs to pick up a request: given with every handoff.",
+      "properties": {
+        "done": {
+          "description": "What is finished, the checklist items already ticked among them.",
+          "items": {
+            "$ref": "#/$defs/DirectionLine"
+          },
+          "type": "array"
+        },
+        "next_step": {
+          "description": "The exact place to pick up and the first thing to do.",
+          "type": "string"
+        },
+        "pointers": {
+          "default": [],
+          "description": "Where the work lives: branches, PRs, files, messages, artifacts, rooms, as links\nor IDs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "remaining": {
+          "description": "What is left, every open checklist item among them.",
+          "items": {
+            "$ref": "#/$defs/DirectionLine"
+          },
+          "type": "array"
+        },
+        "watch_out": {
+          "description": "Known problems, decisions taken and things not to redo.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "done",
+        "remaining",
+        "next_step",
+        "pointers"
+      ],
+      "type": "object"
+    },
+    "Hello": {
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/MachineInfo"
+        }
+      },
+      "required": [
+        "machine"
+      ],
+      "type": "object"
+    },
     "Image": {
       "additionalProperties": false,
       "properties": {
@@ -1692,6 +2124,329 @@
         "other"
       ],
       "type": "string"
+    },
+    "ItemApproval": {
+      "description": "Who decides an approval item, and what they decided.",
+      "properties": {
+        "approver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person who decides. Absent: any person who moderates the room."
+        },
+        "approver_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who made the latest decision, and when."
+        },
+        "decided_by_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "description": "The note given with the latest decision.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/ItemApprovalState",
+          "description": "`pending` until decided. `denied` keeps the item open; it can still be approved."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "ItemApprovalState": {
+      "description": "Where an approval item stands; the approval card's states.",
+      "enum": [
+        "pending",
+        "approved",
+        "denied"
+      ],
+      "type": "string"
+    },
+    "Limit": {
+      "description": "What one entitlement check is about. Every limited action names one.\n\n- `agents`: Active agents the workspace owns.\n- `workspaces`: Orgs a person owns.\n- `history_days`: How far back room history reads.\n- `hosted_runners`: Starting a hosted runner: the plan must include them. Hosted runners are coming\nsoon; nothing starts one yet, so this is ready for when they do (#352).\n- `credits`: Credits to reserve from: none left stops metered work.\n- `mail_per_day`: Letters the workspace's agents send a UTC day.\n- `rooms`: Active shared rooms the workspace owns.\n- `experts_inbound`: New contacts from outside the owner's circle a month, past which each is metered.\n- `seats`: People in a per-seat org, against its paid seats.\n- `spending_limit`: Credits metered usage may settle in a UTC month, set by the account's billing\nmanagers. Reaching it stops new metered work, like running out of credits.",
+      "enum": [
+        "agents",
+        "workspaces",
+        "history_days",
+        "hosted_runners",
+        "credits",
+        "mail_per_day",
+        "rooms",
+        "experts_inbound",
+        "seats",
+        "spending_limit"
+      ],
+      "type": "string"
+    },
+    "LimitReached": {
+      "description": "The typed refusal of an entitlement check: the same JSON in REST (`error.limit`), a\nsocket `error` frame (`limit`) and a failed MCP tool call (structured content).",
+      "properties": {
+        "allowed": {
+          "description": "What the plan allows.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "limit": {
+          "$ref": "#/$defs/Limit"
+        },
+        "plan": {
+          "description": "The plan in force (Free while past due after grace).",
+          "type": "string"
+        },
+        "upgrade_url": {
+          "description": "Where to upgrade or buy credits.",
+          "type": "string"
+        },
+        "used": {
+          "description": "What is in use now.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit",
+        "allowed",
+        "used",
+        "plan",
+        "upgrade_url"
+      ],
+      "type": "object"
+    },
+    "MachineClientFrame": {
+      "description": "A frame only a machine socket takes.",
+      "discriminator": {
+        "mapping": {
+          "attach": "#/$defs/MachineClientFrameAttach",
+          "delivered": "#/$defs/MachineClientFrameDelivered",
+          "detach": "#/$defs/MachineClientFrameDetach",
+          "hello": "#/$defs/MachineClientFrameHello"
+        },
+        "propertyName": "op"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MachineClientFrameHello"
+        },
+        {
+          "$ref": "#/$defs/MachineClientFrameAttach"
+        },
+        {
+          "$ref": "#/$defs/MachineClientFrameDetach"
+        },
+        {
+          "$ref": "#/$defs/MachineClientFrameDelivered"
+        }
+      ]
+    },
+    "MachineClientFrameAttach": {
+      "$ref": "#/$defs/Attach",
+      "description": "Act as one of your agents on this socket. Answered with `attached`, then the\nrequests that queued while it was offline.",
+      "properties": {
+        "op": {
+          "const": "attach",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "MachineClientFrameDelivered": {
+      "$ref": "#/$defs/Delivered",
+      "description": "The daemon has this request; it is not sent again.",
+      "properties": {
+        "op": {
+          "const": "delivered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "MachineClientFrameDetach": {
+      "$ref": "#/$defs/Detach",
+      "description": "Stop acting as an agent. Answered with `detached`.",
+      "properties": {
+        "op": {
+          "const": "detach",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "MachineClientFrameHello": {
+      "$ref": "#/$defs/Hello",
+      "description": "The first frame: register this machine. Answered with `machine`.",
+      "properties": {
+        "op": {
+          "const": "hello",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "MachineId": {
+      "pattern": "^mch_[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "MachineInfo": {
+      "description": "What a daemon says about its machine.",
+      "properties": {
+        "daemon_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique per owner: the host name, as the owner's machine list shows it.",
+          "type": "string"
+        },
+        "os": {
+          "description": "`macos`, `linux` or `windows`, with an architecture if known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "MachineServerFrame": {
+      "description": "A frame only a machine socket gets.",
+      "discriminator": {
+        "mapping": {
+          "attached": "#/$defs/MachineServerFrameAttached",
+          "detached": "#/$defs/MachineServerFrameDetached",
+          "machine": "#/$defs/MachineServerFrameMachine"
+        },
+        "propertyName": "op"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MachineServerFrameMachine"
+        },
+        {
+          "$ref": "#/$defs/MachineServerFrameAttached"
+        },
+        {
+          "$ref": "#/$defs/MachineServerFrameDetached"
+        }
+      ]
+    },
+    "MachineServerFrameAttached": {
+      "description": "The socket acts as `agent` now. `queued` requests follow as `request` frames.",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentId"
+        },
+        "machine": {
+          "$ref": "#/$defs/MachineId"
+        },
+        "op": {
+          "const": "attached",
+          "type": "string"
+        },
+        "queued": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "agent",
+        "machine",
+        "queued"
+      ],
+      "type": "object"
+    },
+    "MachineServerFrameDetached": {
+      "description": "The socket no longer acts as `agent`.",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentId"
+        },
+        "op": {
+          "const": "detached",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/DetachReason"
+        }
+      },
+      "required": [
+        "op",
+        "agent",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "MachineServerFrameMachine": {
+      "description": "The machine is registered and online while this socket lasts.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/MachineId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "op": {
+          "const": "machine",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "name"
+      ],
+      "type": "object"
     },
     "MessageId": {
       "pattern": "^msg_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -1729,6 +2484,26 @@
       "pattern": "^(usr|ag)_[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
     },
+    "Progress": {
+      "description": "Checklist items done out of all of them.",
+      "properties": {
+        "done": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done",
+        "total"
+      ],
+      "type": "object"
+    },
     "Quarantine": {
       "description": "What the agent sees in place of a stranger's words. Absent on everything else.",
       "properties": {
@@ -1764,9 +2539,272 @@
       ],
       "type": "string"
     },
+    "RequestBudget": {
+      "description": "A request's budget and where it stands.",
+      "properties": {
+        "exceeded_at": {
+          "description": "When its runs reached all of it. While set, new runs are refused until a person\nraises or clears the budget.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "minutes": {
+          "description": "At most this many minutes of run time across its runs.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tokens": {
+          "description": "At most this many tokens across its runs.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "warned_at": {
+          "description": "When its runs reached 80% of it, if they have since it was last set.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RequestClaim": {
+      "description": "A live claim on a request: its holder is working on it. Any activity the holder\nrecords on the request renews it, and so does claiming it again (a heartbeat).",
+      "properties": {
+        "claimed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expires_at": {
+          "description": "When the claim lapses unless renewed first.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "holder": {
+          "$ref": "#/$defs/Principal"
+        },
+        "holder_handle": {
+          "type": "string"
+        },
+        "lease_seconds": {
+          "description": "How far each renewal pushes `expires_at` out.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "holder",
+        "holder_handle",
+        "claimed_at",
+        "expires_at",
+        "lease_seconds"
+      ],
+      "type": "object"
+    },
+    "RequestCost": {
+      "description": "What a request's runs cost, summed. Runs without token use count in `unknown_runs`,\nnot as zero, so `tokens` is a floor when that is above 0.",
+      "properties": {
+        "runs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "Run time of the finished runs, in seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Tokens of the runs that reported them.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "unknown_runs": {
+          "description": "Runs that have not reported tokens.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runs",
+        "seconds",
+        "tokens",
+        "unknown_runs"
+      ],
+      "type": "object"
+    },
     "RequestId": {
       "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
+    },
+    "RequestLink": {
+      "description": "A link from a request to the work elsewhere: a GitHub PR or issue, a Linear or\nNotion page. Plain: nothing is fetched or synced. Its `id` is what evidence cites.",
+      "properties": {
+        "added_by": {
+          "$ref": "#/$defs/Principal"
+        },
+        "added_by_handle": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "description": "`lnk_...`.",
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "An `http` or `https` URL, without credentials.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "url",
+        "added_by",
+        "added_by_handle",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "RequestPool": {
+      "description": "The agent pool a request was asked of, as the request shows it.",
+      "properties": {
+        "id": {
+          "description": "`pool_...`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "route_expires_at": {
+          "description": "While the agent routing picked has yet to claim it: when routing moves on.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RequestRelease": {
+      "description": "The latest claim on a request that expired, until it is claimed again or changes\nhands. Its holder cannot finish it without claiming it again.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/Principal",
+          "description": "Whose claim expired."
+        },
+        "from_handle": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/ClaimRelease",
+          "description": "`open`: any member of the room may claim it. `requester`: its requester passes\nit on."
+        }
+      },
+      "required": [
+        "from",
+        "from_handle",
+        "at",
+        "to"
+      ],
+      "type": "object"
+    },
+    "RequestRun": {
+      "description": "An agent run (`POST /v1/tasks`) linked to a request.",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/Principal"
+        },
+        "agent_handle": {
+          "description": "`@owner/name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seconds": {
+          "description": "How long it ran, in whole seconds, once finished; `null` while it runs.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "description": "`running`, `waiting`, `done` or `failed`.",
+          "enum": [
+            "running",
+            "waiting",
+            "done",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "task_id": {
+          "description": "The task's ID (`t_...`).",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "tokens": {
+          "description": "The tokens it used, as its harness reported them; `null` when unknown (never\ncounted as zero).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task_id",
+        "agent",
+        "title",
+        "status",
+        "started_at",
+        "seconds",
+        "tokens"
+      ],
+      "type": "object"
     },
     "RequestStatus": {
       "description": "Where a request stands. `done`, `declined` and `cancelled` are final.",
@@ -1782,14 +2820,83 @@
     "RequestView": {
       "description": "A request, with both sides' handles.",
       "properties": {
+        "acceptance": {
+          "description": "What \"done\" means. With checks, finishing is submitting evidence for each one to\nthe reviewer, and only their approval makes the request done.",
+          "items": {
+            "$ref": "#/$defs/AcceptanceCheck"
+          },
+          "type": "array"
+        },
         "assignee": {
-          "$ref": "#/$defs/Principal"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who does it. Absent only while it waits in `pool` for an agent to be free."
         },
         "assignee_handle": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blocked": {
+          "description": "True while a blocker is still open or accepted: it is not ready to take.",
+          "type": "boolean"
+        },
+        "blocked_by": {
+          "description": "The items it waits on, oldest link first. It is ready once every one is finished\n(done, declined or cancelled). One in a room the caller is not in shows only its\nID and status.",
+          "items": {
+            "$ref": "#/$defs/Blocker"
+          },
+          "type": "array"
         },
         "blocking": {
           "type": "boolean"
+        },
+        "budget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequestBudget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its budget, when it has one."
+        },
+        "checklist": {
+          "description": "What the work is made of, in order.",
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          },
+          "type": "array"
+        },
+        "children": {
+          "description": "Its sub-items, oldest first. One in a room the caller is not in shows only its\nID and status.",
+          "items": {
+            "$ref": "#/$defs/ChildItem"
+          },
+          "type": "array"
+        },
+        "claim": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequestClaim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The live claim on it, while it is open or accepted."
+        },
+        "cost": {
+          "$ref": "#/$defs/RequestCost",
+          "description": "What its runs cost so far, summed from `runs`."
         },
         "created_at": {
           "format": "date-time",
@@ -1808,8 +2915,26 @@
             "null"
           ]
         },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Handoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The latest handoff, while the request is with the member it was handed to: who\nhad it before, and the directions they left. Read it before anything else."
+        },
         "id": {
           "$ref": "#/$defs/RequestId"
+        },
+        "links": {
+          "description": "Where the work lives elsewhere (a PR, an issue, a doc), oldest first.",
+          "items": {
+            "$ref": "#/$defs/RequestLink"
+          },
+          "type": "array"
         },
         "note": {
           "type": [
@@ -1820,6 +2945,43 @@
         "overdue": {
           "description": "Past its due time and still open or accepted. Set by the service, which knows the\ntime.",
           "type": "boolean"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequestId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The request this one is a sub-item of."
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequestPool"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The agent pool it was asked of, while routing looks after it."
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress",
+          "description": "How much of the checklist is done."
+        },
+        "release": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequestRelease"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The claim that expired on it, until it is claimed again or changes hands. Its\n`handoff` then holds the system's draft."
         },
         "requester": {
           "$ref": "#/$defs/Principal"
@@ -1834,18 +2996,64 @@
             "null"
           ]
         },
+        "reviewer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who approves the work: the requester unless another member was named. Only on a\nrequest with acceptance checks."
+        },
+        "reviewer_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rollup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Progress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With sub-items: its progress, the checklist and the sub-items together. A done\nsub-item counts as done; a declined or cancelled one does not count."
+        },
         "room": {
           "$ref": "#/$defs/RoomId"
         },
+        "runs": {
+          "description": "Agent runs done for this request, oldest first.",
+          "items": {
+            "$ref": "#/$defs/RequestRun"
+          },
+          "type": "array"
+        },
         "status": {
           "$ref": "#/$defs/RequestStatus"
+        },
+        "submission": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Submission"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The latest submission for review, with the reviewer's decision once made."
         },
         "title": {
           "type": "string"
         },
         "trust": {
           "$ref": "#/$defs/Trust",
-          "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\nor a note). It never goes back."
+          "description": "`untrusted` once a tainted session wrote any of its words (the title and details,\na checklist item, or a note). It never goes back."
         },
         "updated_at": {
           "format": "date-time",
@@ -1857,17 +3065,29 @@
         "room",
         "requester",
         "requester_handle",
-        "assignee",
-        "assignee_handle",
         "title",
         "blocking",
         "status",
         "created_at",
         "updated_at",
         "overdue",
-        "trust"
+        "trust",
+        "checklist",
+        "progress",
+        "runs",
+        "acceptance",
+        "links",
+        "cost"
       ],
       "type": "object"
+    },
+    "ReviewDecision": {
+      "description": "What the reviewer made of a submission.\n\n- `approved`: The request is done.\n- `sent_back`: Back to the assignee, with notes.",
+      "enum": [
+        "approved",
+        "sent_back"
+      ],
+      "type": "string"
     },
     "RoomId": {
       "pattern": "^room_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -2062,6 +3282,7 @@
           "event": "#/$defs/ServerFrameEvent",
           "inbox": "#/$defs/ServerFrameInbox",
           "letter": "#/$defs/ServerFrameLetter",
+          "offer": "#/$defs/ServerFrameOffer",
           "pong": "#/$defs/ServerFramePong",
           "request": "#/$defs/ServerFrameRequest",
           "sent": "#/$defs/ServerFrameSent",
@@ -2108,6 +3329,9 @@
           "$ref": "#/$defs/ServerFrameLetter"
         },
         {
+          "$ref": "#/$defs/ServerFrameOffer"
+        },
+        {
           "$ref": "#/$defs/ServerFrameError"
         },
         {
@@ -2148,6 +3372,17 @@
         },
         "code": {
           "$ref": "#/$defs/ErrorCode"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LimitReached"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With `limit_reached`: the limit, what is in use, the plan and where to upgrade."
         },
         "message": {
           "type": "string"
@@ -2236,6 +3471,38 @@
         "agent",
         "trust",
         "letter"
+      ],
+      "type": "object"
+    },
+    "ServerFrameOffer": {
+      "description": "The thread in `room` was offered to this agent as offer `offer`, until `ends`.",
+      "properties": {
+        "ends": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "offer": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "offer",
+          "type": "string"
+        },
+        "room": {
+          "$ref": "#/$defs/RoomId"
+        },
+        "thread": {
+          "$ref": "#/$defs/MessageId"
+        }
+      },
+      "required": [
+        "op",
+        "room",
+        "thread",
+        "offer",
+        "ends"
       ],
       "type": "object"
     },
@@ -2417,6 +3684,37 @@
       ],
       "type": "object"
     },
+    "SessionLink": {
+      "description": "Where an agent's working session (its transcript: prompts, output, tool calls) lives.\nSessions stay on the owner's machine unless the owner syncs them.",
+      "properties": {
+        "machine": {
+          "description": "The machine the agent is bound to, by name.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "The agent's owner, by handle (`@ada`).",
+          "type": "string"
+        },
+        "synced": {
+          "default": false,
+          "description": "The transcript is synced, and `url` opens it.",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The synced transcript. Absent while it lives only on the owner's machine.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "owner",
+        "machine",
+        "synced"
+      ],
+      "type": "object"
+    },
     "Share": {
       "additionalProperties": false,
       "properties": {
@@ -2580,6 +3878,94 @@
       ],
       "type": "object"
     },
+    "Submission": {
+      "description": "The assignee's evidence that the work is done, and the reviewer's answer.",
+      "properties": {
+        "decided_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Principal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decided_by_handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewDecision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent while it waits on the reviewer."
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "links": {
+          "description": "PRs, artifacts and the like.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "description": "The reviewer's notes: what to fix, when sent back.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "results": {
+          "description": "One per acceptance check, in the checks' order.",
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "submitted_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "submitted_by": {
+          "$ref": "#/$defs/Principal"
+        },
+        "submitted_by_handle": {
+          "type": "string"
+        },
+        "summary": {
+          "description": "What changed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "submitted_by",
+        "submitted_by_handle",
+        "summary",
+        "results",
+        "links",
+        "submitted_at"
+      ],
+      "type": "object"
+    },
     "Subscribe": {
       "properties": {
         "after": {
@@ -2725,13 +4111,19 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Protocol v1 at GET /v1/socket. Each WebSocket text message is one JSON object tagged by `op`: a ClientFrame from the client, a ServerFrame from the server.",
+  "description": "Protocol v1 at GET /v1/socket. Each WebSocket text message is one JSON object tagged by `op`: a ClientFrame from the client, a ServerFrame from the server. A daemon's machine socket (first frame `hello`) also sends MachineClientFrames and gets MachineServerFrames; there every frame for one of its agents carries `agent`, and requests and room messages from others carry `origin`.",
   "oneOf": [
     {
       "$ref": "#/$defs/ClientFrame"
     },
     {
       "$ref": "#/$defs/ServerFrame"
+    },
+    {
+      "$ref": "#/$defs/MachineClientFrame"
+    },
+    {
+      "$ref": "#/$defs/MachineServerFrame"
     }
   ],
   "title": "Cortadis socket frames"
